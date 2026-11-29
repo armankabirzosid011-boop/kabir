@@ -26,6 +26,12 @@ error_reporting(E_ALL);
 ini_set('display_errors', '0');
 ini_set('log_errors', '1');
 
+if (PHP_SAPI !== 'cli') {
+    require_once __DIR__ . '/auth/middleware.php';
+    requireMethod('GET', 'POST');
+    requireAdmin();
+}
+
 // ─────────────────────────────────────────────────────────────────────────
 // CONFIGURATION
 // ─────────────────────────────────────────────────────────────────────────

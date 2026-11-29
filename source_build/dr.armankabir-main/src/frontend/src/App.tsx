@@ -1,7 +1,3 @@
-import { EmailAuthProvider, useEmailAuth, useInactivityTimer } from "./hooks/useEmailAuth";
-import { LanguageProvider } from "./i18n/LanguageProvider";
-import LanguageSelector from "./i18n/LanguageSelector";
-import type { DoctorAccount, PatientAccount } from "./services/auth";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,10 +16,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Toaster } from "@/components/ui/sonner";
-import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { post } from "@/lib/apiClient";
+import {
+  initializeServerStorage,
+  resetServerStorage,
+  storage,
+} from "@/lib/storageAdapter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Outlet,
@@ -36,14 +36,9 @@ import {
 import { Bell, BookOpen, CheckCircle2, Loader2, ShieldCheck, Stethoscope, User, UserCheck, X, XCircle } from "lucide-react";
 import { motion } from "motion/react";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import Layout from "./Layout";
-import { useAdminAuth } from "./hooks/useAdminAuth";
-import { authService } from "./services/auth";
-import {
-  initializeServerStorage,
-  resetServerStorage,
-  storage,
-} from "@/lib/storageAdapter";
+import { AdminAuthProvider, useAdminAuth } from "./hooks/useAdminAuth";
 import {
   appendAuditLog,
   loadPatientRegistry,
@@ -51,6 +46,16 @@ import {
   savePatientRegistry,
   saveRegistry,
 } from "./hooks/useAdminSave";
+import { EmailAuthProvider, useEmailAuth, useInactivityTimer } from "./hooks/useEmailAuth";
+import { LanguageProvider } from "./i18n/LanguageProvider";
+import LanguageSelector from "./i18n/LanguageSelector";
+import { canAccessAdminPath, getAdminPrincipal } from "./lib/adminAccess";
+import {
+  AdminAccessDenied,
+  AdminSectionPage,
+} from "./pages/AdminControlPanelPage";
+import { authService } from "./services/auth";
+import type { DoctorAccount, PatientAccount } from "./services/auth";
 import {
   ROLE_HIERARCHY_ORDER,
   STAFF_ROLE_COLORS,
@@ -70,6 +75,10 @@ const InvestigationPaymentPage = lazy(
   () => import("./pages/InvestigationPaymentPage"),
 );
 const LandingPage = lazy(() => import("./pages/LandingPage"));
+const MedicalCalculatorsPage = lazy(() => import("./pages/MedicalCalculators"));
+const ContentAdminDashboardPage = lazy(
+  () => import("./pages/dashboards/ContentAdminDashboard"),
+);
 const OtherPayment = lazy(() => import("./pages/OtherPayment"));
 const OutstandingBalances = lazy(() => import("./pages/OutstandingBalances"));
 const PatientDashboard = lazy(() => import("./pages/PatientDashboard"));
@@ -100,13 +109,33 @@ const PAGE_TITLES: Record<string, string> = {
   "/InvestigationPayment": "Investigations",
   "/OutstandingBalances": "Payments",
   "/AuditLog": "Audit Log",
+  "/MedicalCalculators": "Medical Calculators",
+  "/Admin": "Admin Dashboard",
+  "/Admin/Content": "Website Content Management",
+  "/Admin/Staff": "Staff Authentication & Management",
+  "/Admin/Uploads": "File Upload Management",
+  "/Admin/History": "Patient History Sheet Management",
+  "/Admin/Archive": "Delete & Archive Management",
+  "/Admin/Roles": "Roles & Permissions",
+  "/Admin/Audit": "Audit Logs",
+  "/Admin/Settings": "System Settings",
 };
 
 function RootLayoutComponent() {
   const state = useRouterState();
   const pathname = state.location.pathname;
+  const { currentDoctor } = useEmailAuth();
+  const { isAdmin: isContentAdmin } = useAdminAuth();
   const currentPageName =
     PAGE_TITLES[pathname] ?? pathname.replace(/^\//, "");
+  const principal = getAdminPrincipal(isContentAdmin, currentDoctor?.role);
+  if (!canAccessAdminPath(principal, pathname)) {
+    return (
+      <Layout currentPageName="Access restricted">
+        <AdminAccessDenied />
+      </Layout>
+    );
+  }
   return (
     <Layout currentPageName={currentPageName}>
       <Outlet />
@@ -119,6 +148,75 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   component: Dashboard,
+});
+const adminDashboardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin",
+  component: () => (
+    <AdminSectionPage section="dashboard">
+      <Dashboard />
+    </AdminSectionPage>
+  ),
+});
+const adminContentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin/Content",
+  component: () => (
+    <AdminSectionPage section="content">
+      <ContentAdminDashboardPage />
+    </AdminSectionPage>
+  ),
+});
+const adminStaffRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin/Staff",
+  component: () => (
+    <AdminSectionPage section="staff">
+      <Staff />
+    </AdminSectionPage>
+  ),
+});
+const adminUploadsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin/Uploads",
+  component: () => <AdminSectionPage section="uploads" />,
+});
+const adminHistoryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin/History",
+  component: () => (
+    <AdminSectionPage section="history">
+      <Patients />
+    </AdminSectionPage>
+  ),
+});
+const adminArchiveRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin/Archive",
+  component: () => <AdminSectionPage section="archive" />,
+});
+const adminRolesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin/Roles",
+  component: () => <AdminSectionPage section="roles" />,
+});
+const adminAuditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin/Audit",
+  component: () => (
+    <AdminSectionPage section="audit">
+      <AuditLog />
+    </AdminSectionPage>
+  ),
+});
+const adminSettingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin/Settings",
+  component: () => (
+    <AdminSectionPage section="settings">
+      <Settings />
+    </AdminSectionPage>
+  ),
 });
 const dashboardRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -139,6 +237,11 @@ const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/Settings",
   component: Settings,
+});
+const medicalCalculatorsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/MedicalCalculators",
+  component: MedicalCalculatorsPage,
 });
 const appointmentsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -217,6 +320,16 @@ const routeTree = rootRoute.addChildren([
   patientsRoute,
   patientProfileRoute,
   settingsRoute,
+  medicalCalculatorsRoute,
+  adminDashboardRoute,
+  adminContentRoute,
+  adminStaffRoute,
+  adminUploadsRoute,
+  adminHistoryRoute,
+  adminArchiveRoute,
+  adminRolesRoute,
+  adminAuditRoute,
+  adminSettingsRoute,
   appointmentsRoute,
   auditLogRoute,
   wardRoundRoute,
@@ -1107,7 +1220,7 @@ function PendingApprovalsPanel() {
       );
     }
   };
-  const rejectStaff = (id: string) => {
+  const rejectStaff = (id: number) => {
     const reg = loadRegistry();
     const idx = reg.findIndex((d) => d.id === id);
     if (idx >= 0) {
@@ -1117,7 +1230,7 @@ function PendingApprovalsPanel() {
       import("sonner").then(({ toast }) => toast.success("Account rejected"));
     }
   };
-  const approvePatient = (id: string) => {
+  const approvePatient = (id: number) => {
     const reg = loadPatientRegistry();
     const idx = reg.findIndex((p) => p.id === id);
     if (idx >= 0) {
@@ -1129,7 +1242,7 @@ function PendingApprovalsPanel() {
       );
     }
   };
-  const rejectPatient = (id: string) => {
+  const rejectPatient = (id: number) => {
     const reg = loadPatientRegistry();
     const idx = reg.findIndex((p) => p.id === id);
     if (idx >= 0) {
@@ -1475,12 +1588,12 @@ function AppRoot() {
     isInitializing,
   } = useEmailAuth();
   const {
-    adminId,
     adminLogin,
-    isAdmin: isAdminState,
+    isAdmin: isContentAdmin,
     adminLogout: adminLogoutFn,
     isInitializing: isAdminInitializing,
   } = useAdminAuth();
+  const isSystemAdmin = currentDoctor?.role === "admin";
   const [studentSession, setStudentSession] =
     useState<ClassroomStudentSession | null>(null);
 
@@ -1490,9 +1603,7 @@ function AppRoot() {
     ? `user:${currentDoctor.id}`
     : currentPatient
       ? `patient:${currentPatient.patient_id}`
-      : adminId
-        ? `admin:${adminId}`
-        : null;
+      : null;
 
   useEffect(() => {
     const onStorageError = (event: Event) => {
@@ -1547,7 +1658,7 @@ function AppRoot() {
       isAdminInitializing ||
       currentDoctor ||
       currentPatient ||
-      isAdminState
+      isContentAdmin
     ) {
       return;
     }
@@ -1573,7 +1684,7 @@ function AppRoot() {
     currentDoctor,
     currentPatient,
     isAdminInitializing,
-    isAdminState,
+    isContentAdmin,
     isInitializing,
   ]);
 
@@ -1581,7 +1692,7 @@ function AppRoot() {
   const isLoggedIn = !!(
     currentDoctor ||
     currentPatient ||
-    isAdminState ||
+    isContentAdmin ||
     studentSession
   );
   const handleInactivityLogout = useCallback(async () => {
@@ -1604,7 +1715,7 @@ function AppRoot() {
           target: "Patient Portal",
         });
         await patientSignOut();
-      } else if (isAdminState) {
+      } else if (isContentAdmin) {
         await adminLogoutFn();
       } else if (studentSession) {
         await handleStudentSignOut();
@@ -1622,7 +1733,7 @@ function AppRoot() {
     currentDoctor,
     currentPatient,
     handleStudentSignOut,
-    isAdminState,
+    isContentAdmin,
     patientSignOut,
     signOut,
     studentSession,
@@ -1905,7 +2016,10 @@ function AppRoot() {
 
   // Count combined pending
   useEffect(() => {
-    if (!storageReady) return;
+    if (!storageReady || !isSystemAdmin) {
+      setPendingCount(0);
+      return;
+    }
     const count = () => {
       const staffPending = loadRegistry().filter(
         (d) => d.status === "pending",
@@ -1918,7 +2032,7 @@ function AppRoot() {
     count();
     const iv = setInterval(count, 5000);
     return () => clearInterval(iv);
-  }, [storageReady]);
+  }, [storageReady, isSystemAdmin]);
 
   const getPortalPatientId = useMemo(() => {
     if (!currentPatient?.registerNumber) return "";
@@ -2005,7 +2119,7 @@ function AppRoot() {
     );
   }
 
-  if ((currentDoctor || currentPatient || isAdminState) && !storageReady) {
+  if ((currentDoctor || currentPatient) && !storageReady) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-6">
         <div className="max-w-lg text-center space-y-4">
@@ -2282,13 +2396,30 @@ function AppRoot() {
   }
 
 
-  if (!currentDoctor) {
+  if (!currentDoctor && !isContentAdmin) {
+    if (
+      typeof window !== "undefined" &&
+      window.location.pathname === "/MedicalCalculators"
+    ) {
+      return (
+        <Suspense
+          fallback={
+            <div className="flex min-h-screen items-center justify-center">
+              <div className="size-8 animate-spin rounded-full border-b-2 border-primary" />
+            </div>
+          }
+        >
+          <MedicalCalculatorsPage />
+        </Suspense>
+      );
+    }
+
     return (
       <>
         <LandingPage
           onLoginClick={() => setShowAuthModal(true)}
           onAdminLoginClick={() => setShowAdminModal(true)}
-          isAdmin={isAdminState}
+          isAdmin={isContentAdmin}
           adminLogout={adminLogoutFn}
         />
 
@@ -2341,21 +2472,21 @@ function AppRoot() {
                 <TabsContent value="staff">
                   <StaffAuthContent
                     onBeforeSignIn={
-                      isAdminState ? adminLogoutFn : undefined
+                      isContentAdmin ? adminLogoutFn : undefined
                     }
                   />
                 </TabsContent>
                 <TabsContent value="patient">
                   <PatientAuthContent
                     onBeforeSignIn={
-                      isAdminState ? adminLogoutFn : undefined
+                      isContentAdmin ? adminLogoutFn : undefined
                     }
                   />
                 </TabsContent>
                 <TabsContent value="student">
                   <StudentAuthContent
                     onBeforeSignIn={
-                      isAdminState ? adminLogoutFn : undefined
+                      isContentAdmin ? adminLogoutFn : undefined
                     }
                     onLogin={(session) => {
                       setStudentSession(session);
@@ -2435,7 +2566,7 @@ function AppRoot() {
         </Dialog>
 
         {/* Pending approvals floating button */}
-        {isAdminState && pendingCount > 0 && (
+        {isSystemAdmin && pendingCount > 0 && (
           <button
             type="button"
             onClick={() => setShowPendingPanel(true)}
@@ -2448,17 +2579,19 @@ function AppRoot() {
         )}
 
         {/* Pending Approvals Panel */}
-        <Dialog open={showPendingPanel} onOpenChange={setShowPendingPanel}>
-          <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
-            <DialogHeader>
-              <div className="flex items-center gap-2">
-                <UserCheck className="w-5 h-5 text-amber-600" />
-                <DialogTitle>Pending Approvals</DialogTitle>
-              </div>
-            </DialogHeader>
-            <PendingApprovalsPanel />
-          </DialogContent>
-        </Dialog>
+        {isSystemAdmin && (
+          <Dialog open={showPendingPanel} onOpenChange={setShowPendingPanel}>
+            <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
+              <DialogHeader>
+                <div className="flex items-center gap-2">
+                  <UserCheck className="w-5 h-5 text-amber-600" />
+                  <DialogTitle>Pending Approvals</DialogTitle>
+                </div>
+              </DialogHeader>
+              <PendingApprovalsPanel />
+            </DialogContent>
+          </Dialog>
+        )}
 
         <Toaster position="top-right" richColors />
       </>
@@ -2575,7 +2708,9 @@ export default function App() {
   return (
     <LanguageProvider>
       <EmailAuthProvider>
-        <AppRoot />
+        <AdminAuthProvider>
+          <AppRoot />
+        </AdminAuthProvider>
       </EmailAuthProvider>
       <LanguageSelector />
     </LanguageProvider>

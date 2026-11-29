@@ -21,6 +21,7 @@ $missing = validateRequired($input, ['patientId', 'medications']);
 if ($missing) {
     errorResponse('Missing required fields', 400, ['missing_fields' => $missing]);
 }
+requirePatientScope($user, (int) $input['patientId']);
 
 if (!is_array($input['medications']) || empty($input['medications'])) {
     errorResponse('At least one medication is required', 400);

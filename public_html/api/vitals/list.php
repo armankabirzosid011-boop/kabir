@@ -18,7 +18,7 @@ $patientId = (int)getParam('patient_id', 0);
 if (!$patientId) {
     errorResponse('Patient ID is required', 400);
 }
-requirePatientScope($user, $patientId);
+requirePatientReadScope($user, $patientId, 'view_vitals');
 
 try {
     $db = Database::getInstance();

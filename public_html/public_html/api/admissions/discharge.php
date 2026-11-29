@@ -18,6 +18,7 @@ try {
     $stmt->execute([':id' => $id]);
     $admission = $stmt->fetch();
     if (!$admission) errorResponse('Admission not found', 404);
+    requirePatientScope($user, (int) $admission['patient_id']);
     $db->beginTransaction();
     $updateStmt = $db->prepare('UPDATE admissions SET discharge_date = :discharge_date, discharge_summary = :summary, status = :status, updated_at = NOW() WHERE id = :id');
     $updateStmt->execute([':discharge_date' => date('Y-m-d H:i:s'), ':summary' => $input['dischargeSummary'] ?? null, ':status' => 'discharged', ':id' => $id]);

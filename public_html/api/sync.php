@@ -10,6 +10,7 @@
 require_once __DIR__ . '/config_loader.php';
 require_once __DIR__ . '/response.php';
 require_once __DIR__ . '/helpers.php';
+require_once __DIR__ . '/auth/middleware.php';
 
 handleCors();
 requireMethod('POST', 'GET');
@@ -30,6 +31,22 @@ try {
     $user_key = $input['user_key'] ?? ($_POST['user_key'] ?? $_GET['user_key'] ?? '');
     $payload = $input['payload'] ?? ($_POST['payload'] ?? '');
 
+    if ($action === 'health') {
+        Response::ok(['status' => 'ok', 'server_time' => date('c')], 'Sync service is available');
+    }
+
+    if (!in_array($action, ['save', 'load', 'delete'], true)) {
+        Response::error('Invalid action. Valid actions: save, load, delete, health', 400);
+    }
+    if (in_array($action, ['save', 'delete'], true) && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        Response::error('State-changing sync actions require POST.', 405);
+    }
+
+    $user = requireAuth();
+    if (($user['session_type'] ?? '') !== 'user' || empty($user['email'])) {
+        Response::error('A signed-in system user account is required for sync.', 403);
+    }
+
     // Validate user_key
     if (empty($user_key)) {
         Response::error('user_key is required', 400);
@@ -43,6 +60,9 @@ try {
     // Prevent directory traversal
     if (strpos($user_key, '..') !== false || strpos($user_key, '/') !== false) {
         Response::error('Invalid user_key', 400);
+    }
+    if (!hash_equals(strtolower((string) $user['email']), strtolower((string) $user_key))) {
+        Response::error('Access denied. Sync data is limited to the authenticated account.', 403);
     }
 
     // Hash the user_key for the filename
@@ -147,19 +167,6 @@ try {
             unlink($data_file);
         }
         Response::ok(null, 'Data deleted successfully');
-    }
-
-    /**
-     * Handle health check
-     */
-    if ($action === 'health') {
-        Response::ok([
-            'status' => 'ok',
-            'server_time' => date('c'),
-            'php_version' => phpversion(),
-            'data_dir_exists' => is_dir($data_dir),
-            'data_dir_writable' => is_writable($data_dir),
-        ]);
     }
 
     // If no valid action was matched

@@ -12,24 +12,31 @@ import {
 	SidebarTrigger,
 	useSidebar,
 } from "@/components/ui/sidebar";
+import { useAdminAuth } from "@/hooks/useAdminAuth";
 import { useEmailAuth } from "@/hooks/useEmailAuth";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
+import { type AdminSection, canAccessAdminSection } from "@/lib/adminAccess";
 import type { StaffRole } from "@/types";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
 	Activity,
+	Archive,
 	BedDouble,
+	Calculator,
 	CalendarDays,
 	ClipboardList,
 	CreditCard,
 	FileText,
 	FlaskConical,
+	Globe2,
 	LayoutDashboard,
+	LockKeyhole,
 	LogOut,
 	Receipt,
 	Settings,
 	ShieldCheck,
 	Stethoscope,
+	Upload,
 	Users,
 	Wallet,
 	X,
@@ -53,8 +60,18 @@ type AppRoute =
 	| "/TotalIncome"
 	| "/Staff"
 	| "/Settings"
+	| "/MedicalCalculators"
 	| "/AuditLog"
-	| "/RegistrarDashboard";
+	| "/RegistrarDashboard"
+	| "/Admin"
+	| "/Admin/Content"
+	| "/Admin/Staff"
+	| "/Admin/Uploads"
+	| "/Admin/History"
+	| "/Admin/Archive"
+	| "/Admin/Roles"
+	| "/Admin/Audit"
+	| "/Admin/Settings";
 
 type NavigationItem = {
 	title: string;
@@ -205,6 +222,12 @@ function SidebarNavigation() {
 			icon: Settings,
 			visible: isAdmin,
 		},
+		{
+			title: "Medical Calculators",
+			to: "/MedicalCalculators",
+			icon: Calculator,
+			visible: true,
+		},
 	];
 
 	const sections = [
@@ -213,8 +236,12 @@ function SidebarNavigation() {
 			items: items.slice(0, 9),
 		},
 		{
+			title: "Health Tools",
+			items: items.filter((item) => item.to === "/MedicalCalculators"),
+		},
+		{
 			title: "Administration",
-			items: items.slice(9),
+			items: items.slice(9).filter((item) => item.to !== "/MedicalCalculators"),
 		},
 	];
 
@@ -334,6 +361,213 @@ function SidebarNavigation() {
 	);
 }
 
+type AdminNavigationItem =
+	| {
+			section: AdminSection;
+			title: string;
+			to: AppRoute;
+			icon: typeof LayoutDashboard;
+	  }
+	| { section: "logout"; title: string; icon: typeof LayoutDashboard };
+
+const ADMIN_NAVIGATION: AdminNavigationItem[] = [
+	{
+		section: "dashboard",
+		title: "Dashboard",
+		to: "/Admin",
+		icon: LayoutDashboard,
+	},
+	{
+		section: "content",
+		title: "Website Content Management",
+		to: "/Admin/Content",
+		icon: Globe2,
+	},
+	{
+		section: "staff",
+		title: "Staff Authentication & Management",
+		to: "/Admin/Staff",
+		icon: Users,
+	},
+	{
+		section: "uploads",
+		title: "File Upload Management",
+		to: "/Admin/Uploads",
+		icon: Upload,
+	},
+	{
+		section: "history",
+		title: "Patient History Sheet Management",
+		to: "/Admin/History",
+		icon: ClipboardList,
+	},
+	{
+		section: "archive",
+		title: "Delete & Archive Management",
+		to: "/Admin/Archive",
+		icon: Archive,
+	},
+	{
+		section: "roles",
+		title: "Roles & Permissions",
+		to: "/Admin/Roles",
+		icon: LockKeyhole,
+	},
+	{
+		section: "audit",
+		title: "Audit Logs",
+		to: "/Admin/Audit",
+		icon: Activity,
+	},
+	{
+		section: "settings",
+		title: "System Settings",
+		to: "/Admin/Settings",
+		icon: Settings,
+	},
+	{ section: "logout", title: "Logout", icon: LogOut },
+];
+
+function AdminSidebarNavigation() {
+	const { currentDoctor, signOut } = useEmailAuth();
+	const { admin, isAdmin: isContentAdmin, adminLogout } = useAdminAuth();
+	const { isMobile, setOpenMobile } = useSidebar();
+	const pathname = useRouterState({
+		select: (state) => state.location.pathname,
+	});
+	const [isSigningOut, setIsSigningOut] = useState(false);
+	const principal =
+		currentDoctor?.role === "admin" ? "system-admin" : "content-admin";
+	const displayName =
+		currentDoctor?.role === "admin"
+			? currentDoctor.full_name
+			: (admin?.display_name ?? admin?.username ?? "Content Admin");
+
+	const handleSignOut = async () => {
+		setIsSigningOut(true);
+		try {
+			if (principal === "system-admin") {
+				await signOut();
+			} else if (isContentAdmin) {
+				await adminLogout();
+			}
+		} catch (error) {
+			toast.error(
+				error instanceof Error ? error.message : "Could not sign out.",
+			);
+		} finally {
+			setIsSigningOut(false);
+		}
+	};
+
+	return (
+		<SidebarFrame collapsible="icon" variant="sidebar">
+			<SidebarHeader className="flex-row items-center justify-between border-b border-sidebar-border px-3 py-3 group-data-[collapsible=icon]:justify-center">
+				<div className="flex min-w-0 items-center gap-3 group-data-[collapsible=icon]:hidden">
+					<div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
+						AK
+					</div>
+					<div className="min-w-0">
+						<p className="truncate text-sm font-semibold">Arman Care</p>
+						<p className="truncate text-xs text-muted-foreground">
+							Admin Control Panel
+						</p>
+					</div>
+				</div>
+				<SidebarTrigger
+					className="hidden shrink-0 md:inline-flex"
+					aria-label="Collapse or expand sidebar"
+					title="Collapse or expand sidebar"
+				/>
+				<button
+					type="button"
+					className="inline-flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-sidebar-accent md:hidden"
+					aria-label="Close navigation menu"
+					onClick={() => setOpenMobile(false)}
+				>
+					<X className="size-4" aria-hidden="true" />
+				</button>
+			</SidebarHeader>
+			<SidebarContent className="px-2 py-2">
+				<SidebarGroup className="py-1">
+					<SidebarGroupLabel className="group-data-[collapsible=icon]:hidden">
+						{principal === "system-admin" ? "System Administration" : "Website"}
+					</SidebarGroupLabel>
+					<SidebarGroupContent>
+						<SidebarMenu>
+							{ADMIN_NAVIGATION.filter(
+								(item) =>
+									item.section === "logout" ||
+									canAccessAdminSection(principal, item.section),
+							).map((item) => {
+								const Icon = item.icon;
+								const isActive =
+									item.section !== "logout" &&
+									(item.to === "/Admin"
+										? pathname === "/Admin" || pathname === "/Dashboard"
+										: pathname === item.to);
+
+								return (
+									<SidebarMenuItem key={item.section}>
+										{item.section === "logout" ? (
+											<SidebarMenuButton
+												type="button"
+												disabled={isSigningOut}
+												tooltip={item.title}
+												onClick={() => void handleSignOut()}
+											>
+												<Icon className="size-4 shrink-0" aria-hidden="true" />
+												<span>
+													{isSigningOut ? "Signing out…" : item.title}
+												</span>
+											</SidebarMenuButton>
+										) : (
+											<SidebarMenuButton
+												asChild
+												isActive={isActive}
+												tooltip={item.title}
+											>
+												<Link
+													to={item.to}
+													aria-current={isActive ? "page" : undefined}
+													onClick={() => {
+														if (isMobile) setOpenMobile(false);
+													}}
+												>
+													<Icon
+														className="size-4 shrink-0"
+														aria-hidden="true"
+													/>
+													<span>{item.title}</span>
+												</Link>
+											</SidebarMenuButton>
+										)}
+									</SidebarMenuItem>
+								);
+							})}
+						</SidebarMenu>
+					</SidebarGroupContent>
+				</SidebarGroup>
+			</SidebarContent>
+			<SidebarFooter className="border-t border-sidebar-border p-3">
+				<div className="mb-2 min-w-0 group-data-[collapsible=icon]:hidden">
+					<p className="truncate text-sm font-medium">{displayName}</p>
+					<p className="truncate text-xs text-muted-foreground">
+						{principal === "system-admin"
+							? "Full System Admin"
+							: "Content Admin"}
+					</p>
+				</div>
+			</SidebarFooter>
+		</SidebarFrame>
+	);
+}
+
 export function Sidebar() {
+	const { currentDoctor } = useEmailAuth();
+	const { isAdmin: isContentAdmin } = useAdminAuth();
+	if (currentDoctor?.role === "admin" || (!currentDoctor && isContentAdmin)) {
+		return <AdminSidebarNavigation />;
+	}
 	return <SidebarNavigation />;
 }

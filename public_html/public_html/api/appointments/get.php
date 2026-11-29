@@ -35,6 +35,11 @@ try {
     if (!$appointment) {
         errorResponse('Appointment not found', 404);
     }
+    if (!empty($appointment['patient_id'])) {
+        requirePatientReadScope($user, (int) $appointment['patient_id'], 'view_appointments');
+    } elseif (($user['session_type'] ?? '') === 'patient') {
+        errorResponse('Access denied. This appointment is not linked to your patient account.', 403);
+    }
     
     successResponse($appointment);
     

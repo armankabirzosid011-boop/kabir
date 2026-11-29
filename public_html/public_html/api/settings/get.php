@@ -13,10 +13,12 @@ require_once __DIR__ . '/../auth/middleware.php';
 
 handleCors();
 requireMethod('GET');
-
-$user = requireAuth();
-
 $key = getParam('key', '');
+$isPublicSignupFlag = is_string($key)
+    && preg_match('/^patient_signup_enabled_[A-Za-z0-9._-]{1,120}$/', $key) === 1;
+if (!$isPublicSignupFlag) {
+    $user = requireAdmin();
+}
 
 try {
     $db = Database::getInstance();

@@ -17,6 +17,7 @@ try {
     $stmt->execute([':id' => $id]);
     $existing = $stmt->fetch();
     if (!$existing) errorResponse('Note not found', 404);
+    requirePatientScope($user, (int) $existing['patient_id'], 'edit_visit');
     $stmt = $db->prepare('DELETE FROM clinical_notes WHERE id = :id');
     $stmt->execute([':id' => $id]);
     logAudit($user['id'], $existing['patient_id'], 'delete', 'clinical_note', $id, $existing, null);

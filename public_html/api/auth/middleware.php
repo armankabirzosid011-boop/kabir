@@ -18,6 +18,7 @@
 
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
+require_once __DIR__ . '/policy.php';
 
 // Auto-send security headers on every request
 sendSecurityHeaders();
@@ -51,7 +52,7 @@ function getAuthUser(): ?array {
             // Update last activity
             $updateStmt = $db->prepare('UPDATE user_sessions SET last_activity = NOW() WHERE token = :token');
             $updateStmt->execute([':token' => $token]);
-            return $user;
+            return sanitizeAuthUser($user);
         }
         
         // 2. Check patient_sessions
@@ -76,7 +77,7 @@ function getAuthUser(): ?array {
             $updateStmt->execute([':token' => $token]);
             // Add a role field for compatibility with requireRole/requirePermission
             $patient['role'] = 'patient';
-            return $patient;
+            return sanitizeAuthUser($patient);
         }
         
         // 3. Check admin_sessions (content management)
@@ -98,7 +99,7 @@ function getAuthUser(): ?array {
             $updateStmt->execute([':token' => $token]);
             // Add a role field for compatibility
             $admin['role'] = 'admin_content';
-            return $admin;
+            return sanitizeAuthUser($admin);
         }
         
         return null;
@@ -106,6 +107,11 @@ function getAuthUser(): ?array {
         error_log('Auth middleware error: ' . $e->getMessage());
         errorResponse('Unable to verify authentication at this time.', 500);
     }
+}
+
+function sanitizeAuthUser(array $user): array {
+    unset($user['password_hash'], $user['token'], $user['expires_at']);
+    return $user;
 }
 
 /**
@@ -116,6 +122,8 @@ function requireAuth(): array {
     if (!$user) {
         errorResponse('Authentication required. Please log in.', 401);
     }
+    authorizeApiEndpoint($user);
+    requireCsrfToken();
     return $user;
 }
 
@@ -125,7 +133,7 @@ function requireAuth(): array {
 function requireRole(array $allowedRoles): array {
     $user = requireAuth();
     
-    if (!in_array($user['role'], $allowedRoles)) {
+    if (!in_array($user['role'], $allowedRoles, true)) {
         errorResponse('Access denied. Insufficient permissions.', 403, [
             'required_roles' => $allowedRoles,
             'your_role' => $user['role'],
@@ -146,6 +154,10 @@ function requireAdmin(): array {
  * Check if user has a specific permission based on role.
  */
 function hasPermission(array $user, string $permission): bool {
+    if (!isSessionRoleConsistent($user)) {
+        return false;
+    }
+
     // Role-based permissions
     $permissions = [
         'admin' => [
@@ -154,7 +166,13 @@ function hasPermission(array $user, string $permission): bool {
             'export_data', 'delete_data', 'manage_patient_accounts',
             'manage_patient_records', 'manage_homepage_content',
             'create_visit', 'edit_visit', 'record_vitals',
-            'order_investigations', 'view_results',
+            'order_investigations', 'view_results', 'view_prescriptions',
+            'create_prescription', 'edit_prescription', 'view_appointments',
+            'manage_appointments', 'process_payments', 'view_finances',
+            'manage_finances', 'view_admissions', 'admit_patient',
+            'discharge_patient', 'view_vitals', 'verify_vitals',
+            'view_beds', 'view_staff_directory', 'manage_staff_schedule',
+            'complete_investigations', 'update_investigation_results',
         ],
         'admin_content' => [
             'manage_homepage_content',
@@ -167,6 +185,9 @@ function hasPermission(array $user, string $permission): bool {
             'create_visit', 'edit_visit',
             'order_investigations', 'view_results',
             'finalize_diagnosis', 'admit_patient', 'discharge_patient',
+            'view_prescriptions', 'view_admissions', 'view_vitals',
+            'view_beds', 'view_staff_directory', 'complete_investigations',
+            'update_investigation_results',
         ],
         'medical_officer' => [
             'view_assigned_patients', 'view_all_patients',
@@ -176,6 +197,8 @@ function hasPermission(array $user, string $permission): bool {
             'create_visit', 'edit_visit',
             'order_investigations', 'view_results',
             'verify_vitals',
+            'view_prescriptions', 'view_admissions', 'view_vitals',
+            'view_staff_directory', 'complete_investigations',
         ],
         'assistant_registrar' => [
             'view_assigned_patients', 'view_all_patients',
@@ -185,6 +208,8 @@ function hasPermission(array $user, string $permission): bool {
             'create_visit',
             'order_investigations', 'view_results',
             'verify_vitals',
+            'view_prescriptions', 'view_admissions', 'view_vitals',
+            'view_staff_directory', 'complete_investigations',
         ],
         'registrar' => [
             'view_assigned_patients', 'view_all_patients',
@@ -194,6 +219,8 @@ function hasPermission(array $user, string $permission): bool {
             'create_visit', 'edit_visit',
             'order_investigations', 'view_results',
             'verify_vitals',
+            'view_prescriptions', 'view_admissions', 'view_vitals',
+            'view_beds', 'view_staff_directory', 'complete_investigations',
         ],
         'assistant_professor' => [
             'view_assigned_patients', 'view_all_patients',
@@ -203,6 +230,9 @@ function hasPermission(array $user, string $permission): bool {
             'create_visit', 'edit_visit',
             'order_investigations', 'view_results',
             'finalize_diagnosis', 'admit_patient', 'discharge_patient',
+            'view_prescriptions', 'view_admissions', 'view_vitals',
+            'view_beds', 'view_staff_directory', 'complete_investigations',
+            'update_investigation_results',
         ],
         'associate_professor' => [
             'view_assigned_patients', 'view_all_patients',
@@ -212,6 +242,9 @@ function hasPermission(array $user, string $permission): bool {
             'create_visit', 'edit_visit',
             'order_investigations', 'view_results',
             'finalize_diagnosis', 'admit_patient', 'discharge_patient',
+            'view_prescriptions', 'view_admissions', 'view_vitals',
+            'view_beds', 'view_staff_directory', 'complete_investigations',
+            'update_investigation_results',
         ],
         'professor' => [
             'view_assigned_patients', 'view_all_patients',
@@ -221,6 +254,9 @@ function hasPermission(array $user, string $permission): bool {
             'create_visit', 'edit_visit',
             'order_investigations', 'view_results',
             'finalize_diagnosis', 'admit_patient', 'discharge_patient',
+            'view_prescriptions', 'view_admissions', 'view_vitals',
+            'view_beds', 'view_staff_directory', 'complete_investigations',
+            'update_investigation_results',
         ],
         'intern_doctor' => [
             'view_assigned_patients',
@@ -229,6 +265,7 @@ function hasPermission(array $user, string $permission): bool {
             'create_visit',
             'record_vitals',
             'view_results',
+            'view_prescriptions', 'view_vitals', 'view_staff_directory',
         ],
         'nurse' => [
             'view_assigned_patients',
@@ -238,6 +275,7 @@ function hasPermission(array $user, string $permission): bool {
             'view_prescriptions',
             'record_mar',
             'create_handover',
+            'view_vitals', 'view_staff_directory',
         ],
         'staff' => [
             'view_patients',
@@ -247,6 +285,8 @@ function hasPermission(array $user, string $permission): bool {
             'manage_appointments',
             'process_payments',
             'view_finances',
+            'view_admissions', 'view_beds', 'manage_beds',
+            'view_staff_directory', 'manage_staff_schedule',
         ],
         'reception' => [
             'view_patients',
@@ -255,6 +295,8 @@ function hasPermission(array $user, string $permission): bool {
             'view_appointments',
             'manage_appointments',
             'process_payments',
+            'view_finances', 'view_admissions', 'view_beds',
+            'view_staff_directory', 'manage_staff_schedule',
         ],
         'doctor' => [
             'view_assigned_patients', 'view_all_patients',
@@ -264,10 +306,25 @@ function hasPermission(array $user, string $permission): bool {
             'create_visit', 'edit_visit',
             'order_investigations', 'view_results',
             'finalize_diagnosis',
+            'view_prescriptions', 'view_admissions', 'view_vitals',
+            'view_beds', 'view_staff_directory', 'complete_investigations',
+            'update_investigation_results',
+        ],
+        'patient' => [
+            'view_appointments', 'view_admissions', 'view_prescriptions',
+            'view_vitals',
         ],
     ];
     
     return in_array($permission, $permissions[$user['role']] ?? []);
+}
+
+function requirePatientReadScope(array $user, int $patientId, string $permission): void {
+    if (($user['session_type'] ?? '') === 'patient') {
+        requirePatientScope($user, $patientId);
+        return;
+    }
+    requirePatientScope($user, $patientId, $permission);
 }
 
 /** Enforce patient ownership or clinician assignment before accessing a record. */

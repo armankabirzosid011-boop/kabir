@@ -1,5 +1,6 @@
 import type { StaffRole } from "../types";
 import { isConsultantType } from "../types";
+import { useAdminAuth } from "./useAdminAuth";
 import { useEmailAuth } from "./useEmailAuth";
 
 // ── Permission set for each role ──────────────────────────────────────────────
@@ -562,6 +563,8 @@ const PATIENT_PERMISSIONS: RolePermissions = {
   canManageAdmissions: false,
 };
 
+const RESTRICTED_PERMISSIONS: RolePermissions = { ...PATIENT_PERMISSIONS };
+
 // ── Public API ────────────────────────────────────────────────────────────────
 
 /**
@@ -570,7 +573,11 @@ const PATIENT_PERMISSIONS: RolePermissions = {
  */
 export function useRolePermissions(): RolePermissions {
   const { currentDoctor } = useEmailAuth();
-  const role = (currentDoctor?.role ?? "staff") as StaffRole;
+  const { isAdmin: isContentAdmin } = useAdminAuth();
+  if (!currentDoctor || (isContentAdmin && currentDoctor.role !== "admin")) {
+    return RESTRICTED_PERMISSIONS;
+  }
+  const role = currentDoctor.role as StaffRole;
   return getPermissionsForRole(role);
 }
 
@@ -582,7 +589,7 @@ export function getPermissionsForRole(role: StaffRole): RolePermissions {
   if (role === "patient") return PATIENT_PERMISSIONS;
   return (
     ROLE_PERMISSIONS[role as Exclude<StaffRole, "admin" | "patient">] ??
-    ROLE_PERMISSIONS.staff
+    RESTRICTED_PERMISSIONS
   );
 }
 

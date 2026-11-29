@@ -1,0 +1,171 @@
+<?php
+
+function isSessionRoleConsistent(array $user): bool {
+    $role = $user['role'] ?? '';
+    $sessionType = $user['session_type'] ?? '';
+    if ($role === 'admin_content') {
+        return $sessionType === 'admin_content';
+    }
+    if ($role === 'patient') {
+        return $sessionType === 'patient';
+    }
+    return $sessionType === 'user' && $role !== '';
+}
+
+function currentApiEndpoint(): string {
+    $script = (string) ($_SERVER['SCRIPT_NAME'] ?? $_SERVER['PHP_SELF'] ?? '');
+    $marker = '/api/';
+    $position = strrpos($script, $marker);
+    if ($position !== false) {
+        return strtolower(substr($script, $position + strlen($marker)));
+    }
+
+    $filename = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+    $position = strrpos($filename, DIRECTORY_SEPARATOR . 'api' . DIRECTORY_SEPARATOR);
+    if ($position !== false) {
+        return strtolower(str_replace(DIRECTORY_SEPARATOR, '/', substr($filename, $position + 5)));
+    }
+    return '';
+}
+
+function hasAnyPermission(array $user, array $permissions): bool {
+    foreach ($permissions as $permission) {
+        if (hasPermission($user, $permission)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function authorizeApiEndpoint(array $user): void {
+    if (!isSessionRoleConsistent($user)) {
+        errorResponse('Access denied. The authenticated session does not match its role.', 403);
+    }
+
+    $endpoint = currentApiEndpoint();
+    $role = $user['role'];
+
+    if ($role === 'admin_content') {
+        $allowed = [
+            'auth/admin_verify.php',
+            'auth/admin_password.php',
+            'frontpage/save.php',
+            'learning-videos/admin-list.php',
+            'learning-videos/save.php',
+            'learning-videos/delete.php',
+            'upload/index.php',
+        ];
+        if (!in_array($endpoint, $allowed, true)) {
+            errorResponse('Access denied. Content Admin is limited to approved public website content.', 403);
+        }
+        if ($endpoint === 'upload/index.php') {
+            $subDir = (string) getParam('sub_dir', 'general');
+            if (!in_array($subDir, ['frontpage', 'website', 'videos'], true)) {
+                errorResponse('Access denied. This upload destination is not approved for website content.', 403);
+            }
+        }
+    }
+
+    $patientScopedReads = [
+        'visits/list.php',
+        'visits/get.php',
+        'clinical/encounters-list.php',
+        'clinical/notes-list.php',
+        'clinical/orders-list.php',
+        'clinical/observations-list.php',
+        'investigations/list.php',
+        'investigations/get.php',
+    ];
+    if ($role === 'patient'
+        && in_array($endpoint, $patientScopedReads, true)
+        && strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'GET') {
+        return;
+    }
+
+    $rules = [
+        'admin/install-classroom.php' => ['system_admin'],
+        'auth/approve.php' => ['manage_users'],
+        'auth/pending.php' => ['manage_users'],
+        'auth/reject.php' => ['manage_users'],
+        'auth/reassign_role.php' => ['manage_users'],
+        'auth/patients/pending.php' => ['manage_patient_accounts'],
+        'auth/patients/approve.php' => ['manage_patient_accounts'],
+        'auth/patients/reject.php' => ['manage_patient_accounts'],
+        'staff/list.php' => ['view_staff_directory'],
+        'staff/get.php' => ['view_staff_directory'],
+        'staff/create.php' => ['manage_users'],
+        'staff/update.php' => ['manage_users'],
+        'staff/delete.php' => ['manage_users'],
+        'settings/list.php' => ['manage_settings'],
+        'settings/save.php' => ['manage_settings'],
+        'settings/save-multiple.php' => ['manage_settings'],
+        'data/get.php' => ['manage_staff_schedule'],
+        'data/save.php' => ['manage_staff_schedule'],
+        'content/save.php' => ['manage_settings'],
+        'home/save.php' => ['manage_homepage_content'],
+        'frontpage/migrate.php' => ['system_admin'],
+        'appointments/list.php' => ['view_appointments'],
+        'appointments/get.php' => ['view_appointments'],
+        'appointments/create.php' => ['manage_appointments'],
+        'appointments/update.php' => ['manage_appointments'],
+        'appointments/delete.php' => ['manage_appointments'],
+        'admissions/list.php' => ['view_admissions'],
+        'admissions/create.php' => ['admit_patient'],
+        'admissions/discharge.php' => ['discharge_patient'],
+        'prescriptions/list.php' => ['view_prescriptions'],
+        'prescriptions/get.php' => ['view_prescriptions'],
+        'prescriptions/create.php' => ['create_prescription'],
+        'prescriptions/update.php' => ['edit_prescription'],
+        'prescriptions/delete.php' => ['edit_prescription'],
+        'payments/list.php' => ['view_finances', 'view_all_finances'],
+        'payments/get.php' => ['view_finances', 'view_all_finances'],
+        'payments/outstanding.php' => ['view_finances', 'view_all_finances'],
+        'payments/total-income.php' => ['view_finances', 'view_all_finances'],
+        'payments/create.php' => ['process_payments'],
+        'payments/delete.php' => ['manage_finances'],
+        'invoices/list.php' => ['view_finances', 'view_all_finances'],
+        'invoices/create.php' => ['process_payments'],
+        'patients/create.php' => ['register_patient'],
+        'patients/update.php' => ['manage_patient_records'],
+        'patients/delete.php' => ['delete_data'],
+        'visits/list.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients'],
+        'visits/get.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients'],
+        'visits/create.php' => ['create_visit'],
+        'visits/update.php' => ['edit_visit'],
+        'visits/delete.php' => ['edit_visit'],
+        'vitals/list.php' => ['view_vitals'],
+        'vitals/latest.php' => ['view_vitals'],
+        'vitals/create.php' => ['record_vitals', 'verify_vitals'],
+        'investigations/list.php' => ['view_results'],
+        'investigations/get.php' => ['view_results'],
+        'investigations/create.php' => ['order_investigations'],
+        'investigations/update-status.php' => ['complete_investigations'],
+        'investigations/update-result.php' => ['update_investigation_results'],
+        'investigations/delete.php' => ['order_investigations'],
+        'clinical/encounters-list.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients'],
+        'clinical/notes-list.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients'],
+        'clinical/orders-list.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients'],
+        'clinical/observations-list.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients'],
+        'clinical/encounters-create.php' => ['create_visit'],
+        'clinical/notes-create.php' => ['create_visit'],
+        'clinical/notes-delete.php' => ['edit_visit'],
+        'clinical/orders-create.php' => ['order_investigations'],
+        'clinical/orders-delete.php' => ['order_investigations'],
+        'clinical/observations-create.php' => ['record_vitals', 'verify_vitals'],
+        'beds/list.php' => ['view_beds'],
+        'beds/create.php' => ['manage_beds'],
+        'beds/assign.php' => ['manage_beds'],
+        'beds/release.php' => ['manage_beds'],
+    ];
+
+    $required = $rules[$endpoint] ?? null;
+    if ($required === ['system_admin']) {
+        if ($role !== 'admin' || ($user['session_type'] ?? '') !== 'user') {
+            errorResponse('Access denied. Full System Admin access is required.', 403);
+        }
+        return;
+    }
+    if ($required !== null && !hasAnyPermission($user, $required)) {
+        errorResponse('Access denied. You do not have permission for this operation.', 403);
+    }
+}

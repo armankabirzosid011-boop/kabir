@@ -14,6 +14,9 @@ requireMethod('POST');
 
 $user = requireAuth();
 $input = getJsonInput();
+if (!empty($input['patient_id'])) {
+    requirePatientScope($user, (int) $input['patient_id']);
+}
 
 $missing = validateRequired($input, ['appointment_date']);
 if ($missing) {

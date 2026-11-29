@@ -10,19 +10,17 @@ import { get, post } from '../lib/apiClient';
 export interface SiteSetting {
   id?: number;
   key: string;
-  value: string;
+  value: unknown;
+  group?: string;
+  description?: string | null;
   updated_at?: string;
 }
 
 export const settingsService = {
   /** Get all settings */
   async getAll(): Promise<SiteSetting[]> {
-    try {
-      const result = await get<{ items: SiteSetting[] }>('/settings/list.php');
-      return result.items ?? [];
-    } catch {
-      return [];
-    }
+    const result = await get<{ items: SiteSetting[] }>('/settings/list.php');
+    return result.items ?? [];
   },
 
   /** Get a specific setting by key */
@@ -36,8 +34,8 @@ export const settingsService = {
   },
 
   /** Update a setting */
-  async set(key: string, value: string): Promise<void> {
-    await post('/settings/save.php', { key, value });
+  async set(key: string, value: unknown, group = 'general'): Promise<void> {
+    await post('/settings/save.php', { key, value, group });
   },
 
   /** Update multiple settings at once */

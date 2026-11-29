@@ -31,6 +31,9 @@ try {
     if (!$existing) {
         errorResponse('Appointment not found', 404);
     }
+    if (!empty($existing['patient_id'])) {
+        requirePatientScope($user, (int) $existing['patient_id']);
+    }
     
     // Soft-delete: set status to cancelled
     $stmt = $db->prepare("UPDATE appointments SET status = 'cancelled', updated_at = NOW() WHERE id = :id");

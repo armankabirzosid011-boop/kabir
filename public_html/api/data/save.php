@@ -19,7 +19,7 @@ require_once __DIR__ . '/../auth/middleware.php';
 handleCors();
 requireMethod('POST');
 
-$user = requireRole(['admin', 'admin_content']);
+$user = requirePermission('manage_staff_schedule');
 requireCsrfToken();
 $userId = ($user['session_type'] ?? 'user') === 'user' ? (int) $user['id'] : null;
 
@@ -33,6 +33,10 @@ if ($missing) {
 
 $key = trim($input['key']);
 $value = $input['value'];
+$allowedKeys = ['staff_shifts', 'staff_attendance', 'leave_requests'];
+if (!in_array($key, $allowedKeys, true)) {
+    errorResponse('This data key is not available through the staff data API.', 403);
+}
 
 // Validate key format - alphanumeric, underscores, hyphens only
 if (!preg_match('/^[a-zA-Z0-9_\-]+$/', $key)) {
@@ -67,7 +71,7 @@ try {
     $stmt->execute([
         ':key' => $key,
         ':value' => $valueJson,
-        ':group' => $input['group'] ?? 'app_data',
+        ':group' => 'app_data',
         ':user_id' => $userId,
     ]);
     

@@ -3173,6 +3173,7 @@ export default function LandingPage({
   const navLinks = [
     { label: "Home", id: "home" },
     { label: "Classroom", id: "classroom" },
+    { label: "Health Tools", id: "health-tools" },
     { label: "Chamber", id: "chamber" },
     { label: "Appointments", id: "appointments" },
     { label: "CV", id: "cv" },
@@ -3275,17 +3276,47 @@ export default function LandingPage({
 
           {/* Desktop nav */}
           <nav className="hidden md:flex items-center gap-1">
-            {navLinks.map((link) => (
-              <button
-                type="button"
-                key={link.id}
-                onClick={() => scrollTo(link.id)}
-                className="px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent rounded-lg transition-colors"
-                data-ocid={`nav.${link.label.toLowerCase()}.link`}
-              >
-                {link.label}
-              </button>
-            ))}
+            {navLinks.map((link) =>
+              link.id === "health-tools" ? (
+                <details key={link.id} className="group relative">
+                  <summary
+                    className="flex cursor-pointer list-none items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    data-ocid="nav.health_tools.menu"
+                  >
+                    {link.label}
+                    <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden="true" />
+                  </summary>
+                  <div className="absolute right-0 top-full z-50 mt-1 min-w-48 rounded-lg border border-border bg-background p-1 shadow-lg">
+                    <a
+                      href="/MedicalCalculators"
+                      className="block rounded-md px-3 py-2 text-sm text-foreground hover:bg-accent"
+                    >
+                      Medical Calculators
+                    </a>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.currentTarget.closest("details")?.removeAttribute("open");
+                        scrollTo(link.id);
+                      }}
+                      className="block w-full rounded-md px-3 py-2 text-left text-sm text-foreground hover:bg-accent"
+                    >
+                      Health Tools overview
+                    </button>
+                  </div>
+                </details>
+              ) : (
+                <button
+                  type="button"
+                  key={link.id}
+                  onClick={() => scrollTo(link.id)}
+                  className="rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  data-ocid={`nav.${link.label.toLowerCase()}.link`}
+                >
+                  {link.label}
+                </button>
+              ),
+            )}
           </nav>
 
           {/* Right side */}
@@ -3378,16 +3409,38 @@ export default function LandingPage({
               exit={{ opacity: 0, height: 0 }}
               className="md:hidden border-t border-border bg-background px-4 pb-3"
             >
-              {navLinks.map((link) => (
-                <button
-                  type="button"
-                  key={link.id}
-                  onClick={() => scrollTo(link.id)}
-                  className="w-full text-left px-3 py-2.5 text-sm font-medium text-foreground hover:bg-accent rounded-lg transition-colors block"
-                >
-                  {link.label}
-                </button>
-              ))}
+              {navLinks.map((link) =>
+                link.id === "health-tools" ? (
+                  <details key={link.id} className="py-1">
+                    <summary className="block cursor-pointer rounded-lg px-3 py-2.5 text-sm font-medium text-foreground hover:bg-accent">
+                      {link.label}
+                    </summary>
+                    <a
+                      href="/MedicalCalculators"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="block rounded-lg px-6 py-2.5 text-sm text-foreground hover:bg-accent"
+                    >
+                      Medical Calculators
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => scrollTo(link.id)}
+                      className="block w-full rounded-lg px-6 py-2.5 text-left text-sm text-foreground hover:bg-accent"
+                    >
+                      Health Tools overview
+                    </button>
+                  </details>
+                ) : (
+                  <button
+                    type="button"
+                    key={link.id}
+                    onClick={() => scrollTo(link.id)}
+                    className="block w-full rounded-lg px-3 py-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                  >
+                    {link.label}
+                  </button>
+                ),
+              )}
               <Button
                 variant="destructive"
                 size="sm"

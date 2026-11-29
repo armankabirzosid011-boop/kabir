@@ -22,6 +22,19 @@ if (!$id) {
 
 try {
     $db = Database::getInstance();
+
+    $existingStmt = $db->prepare('SELECT patient_id FROM appointments WHERE id = :id');
+    $existingStmt->execute([':id' => $id]);
+    $existing = $existingStmt->fetch();
+    if (!$existing) {
+        errorResponse('Appointment not found', 404);
+    }
+    if (!empty($existing['patient_id'])) {
+        requirePatientScope($user, (int) $existing['patient_id']);
+    }
+    if (!empty($input['patient_id'])) {
+        requirePatientScope($user, (int) $input['patient_id']);
+    }
     
     $updates = [];
     $params = [':id' => $id];

@@ -177,6 +177,7 @@ export function EmailAuthProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     try {
       const result = await authService.signIn(email, password);
+      setCurrentPatient(null);
       setCurrentDoctor(result.user);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Sign in failed.";
@@ -188,9 +189,13 @@ export function EmailAuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
-    await authService.signOut();
-    setCurrentDoctor(null);
-    setAuthError(null);
+    try {
+      await authService.signOut();
+    } finally {
+      setCurrentDoctor(null);
+      setCurrentPatient(null);
+      setAuthError(null);
+    }
   }, []);
 
   const updateProfile = useCallback(
@@ -265,6 +270,7 @@ export function EmailAuthProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     try {
       const result = await authService.patientSignIn(phone, password);
+      setCurrentDoctor(null);
       setCurrentPatient(result.patient);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Sign in failed.";
@@ -276,9 +282,13 @@ export function EmailAuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const patientSignOut = useCallback(async () => {
-    await authService.signOut();
-    setCurrentPatient(null);
-    setAuthError(null);
+    try {
+      await authService.signOut();
+    } finally {
+      setCurrentDoctor(null);
+      setCurrentPatient(null);
+      setAuthError(null);
+    }
   }, []);
 
   const getPendingPatients = useCallback(async (): Promise<PatientAccount[]> => {

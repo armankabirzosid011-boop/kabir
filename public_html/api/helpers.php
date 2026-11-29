@@ -446,54 +446,92 @@ function paginatedResponse(array $items, int $total, int $page, int $limit): voi
 // ─── File Upload Helpers ───────────────────────────────────────────────────
 
 function handleFileUpload(string $fieldName, string $subDir = ''): ?string {
-    if (!isset($_FILES[$fieldName]) || $_FILES[$fieldName]['error'] !== UPLOAD_ERR_OK) {
+    if (!isset($_FILES[$fieldName])) {
         return null;
     }
 
     $file = $_FILES[$fieldName];
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        errorResponse('The uploaded file could not be received.', 400);
+    }
+    if (!isset($file['tmp_name'], $file['name'], $file['size'])
+        || !is_uploaded_file($file['tmp_name'])) {
+        errorResponse('Invalid uploaded file.', 400);
+    }
 
     // Validate file size
-    if ($file['size'] > MAX_UPLOAD_SIZE) {
+    if (!is_numeric($file['size']) || (int) $file['size'] < 1) {
+        errorResponse('The uploaded file is empty or invalid.', 400);
+    }
+    if ((int) $file['size'] > MAX_UPLOAD_SIZE) {
         errorResponse('File too large. Maximum: ' . (MAX_UPLOAD_SIZE / 1024 / 1024) . 'MB', 413);
     }
 
     // Validate extension
     $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-    if (!in_array($ext, ALLOWED_EXTENSIONS)) {
+    if (!in_array($ext, ALLOWED_EXTENSIONS, true)) {
         errorResponse('File type not allowed. Allowed: ' . implode(', ', ALLOWED_EXTENSIONS), 415);
     }
 
     // Validate MIME type
-    $allowedMimes = [
-        'image/jpeg', 'image/png', 'image/gif', 'image/webp',
-        'application/pdf', 'application/msword',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    $allowedMimesByExtension = [
+        'jpg' => ['image/jpeg'],
+        'jpeg' => ['image/jpeg'],
+        'png' => ['image/png'],
+        'gif' => ['image/gif'],
+        'webp' => ['image/webp'],
+        'pdf' => ['application/pdf'],
+        'doc' => ['application/msword'],
+        'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
     ];
+    if (!isset($allowedMimesByExtension[$ext])) {
+        errorResponse('File type not allowed.', 415);
+    }
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
+    if ($finfo === false) {
+        errorResponse('Unable to validate the uploaded file type.', 500);
+    }
     $mimeType = finfo_file($finfo, $file['tmp_name']);
     finfo_close($finfo);
-    if (!in_array($mimeType, $allowedMimes)) {
-        errorResponse('Invalid file type (MIME: ' . $mimeType . ')', 415);
+    if (!is_string($mimeType) || !in_array($mimeType, $allowedMimesByExtension[$ext], true)) {
+        errorResponse('Invalid file type.', 415);
     }
 
-    // Create upload directory
-    $uploadDir = UPLOAD_DIR . '/' . ($subDir ? $subDir . '/' : '');
-    if (!is_dir($uploadDir)) {
-        @mkdir($uploadDir, 0755, true);
+    if ($subDir !== '' && !preg_match('/^[a-zA-Z0-9_-]{1,40}$/', $subDir)) {
+        errorResponse('Invalid upload destination.', 422);
+    }
+
+    $baseUploadDir = realpath(UPLOAD_DIR);
+    if ($baseUploadDir === false) {
+        if (!mkdir(UPLOAD_DIR, 0755, true) && !is_dir(UPLOAD_DIR)) {
+            errorResponse('Unable to initialize the upload directory.', 500);
+        }
+        $baseUploadDir = realpath(UPLOAD_DIR);
+    }
+    if ($baseUploadDir === false) {
+        errorResponse('Unable to resolve the upload directory.', 500);
+    }
+
+    $uploadDir = $baseUploadDir . DIRECTORY_SEPARATOR . ($subDir !== '' ? $subDir : '');
+    if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
+        errorResponse('Unable to create the upload destination.', 500);
+    }
+    $resolvedUploadDir = realpath($uploadDir);
+    if ($resolvedUploadDir === false
+        || ($resolvedUploadDir !== $baseUploadDir
+            && !str_starts_with($resolvedUploadDir, $baseUploadDir . DIRECTORY_SEPARATOR))) {
+        errorResponse('Invalid upload destination.', 422);
     }
 
     // Generate unique filename
     $filename = uniqid() . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
-    $filepath = $uploadDir . $filename;
+    $filepath = $resolvedUploadDir . DIRECTORY_SEPARATOR . $filename;
 
-    // Copy rather than move: move_uploaded_file() only succeeds for real uploads,
-    // which silently broke persistence when move_uploaded_file() returned false.
-    if (!@move_uploaded_file($file['tmp_name'], $filepath)
-        && !@copy($file['tmp_name'], $filepath)) {
+    if (!move_uploaded_file($file['tmp_name'], $filepath)) {
         errorResponse('Failed to save uploaded file', 500);
     }
 
-    return UPLOAD_URL . '/' . ($subDir ? $subDir . '/' : '') . $filename;
+    return UPLOAD_URL . '/' . ($subDir !== '' ? $subDir . '/' : '') . $filename;
 }
 
 // ─── Logging ───────────────────────────────────────────────────────────────

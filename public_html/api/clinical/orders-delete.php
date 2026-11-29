@@ -4,7 +4,6 @@ require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
 handleCors();
 requireMethod('POST');
-requireCsrfToken();
 $user = requireAuth();
 $input = getJsonInput();
 $id = (int)($input['id'] ?? null);

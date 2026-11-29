@@ -13,7 +13,6 @@ require_once __DIR__ . '/../middleware.php';
 
 handleCors();
 requireMethod('POST');
-requireCsrfToken();
 
 $user = requireAuth();
 
@@ -52,6 +51,7 @@ try {
         ':approved_by' => $user['id'],
         ':id' => $patientLoginId,
     ]);
+    logAudit((int) $user['id'], (int) $patientLogin['patient_id'], 'reject', 'patient_login', $patientLoginId, ['status' => 'pending'], ['status' => 'rejected']);
     
     successResponse([
         'patient_login_id' => $patientLoginId,

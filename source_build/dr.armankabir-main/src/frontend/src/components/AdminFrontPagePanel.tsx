@@ -43,6 +43,7 @@ interface Props {
   updateFAQs: (section: Partial<FAQsSection>) => Promise<unknown>;
   resetSection: (s: keyof SiteConfig) => Promise<void>;
   saveStatus: SiteConfigSaveStatus;
+  allowPasswordChange?: boolean;
 }
 
 // ──── Hero Tab ────────────────────────────────────────────────────────────────
@@ -1104,9 +1105,14 @@ export default function AdminFrontPagePanel(props: Props) {
               <TabsTrigger value="faqs" data-ocid="admin_panel.faqs.tab">
                 FAQs
               </TabsTrigger>
-              <TabsTrigger value="security" data-ocid="admin_panel.security.tab">
-                Security
-              </TabsTrigger>
+              {props.allowPasswordChange !== false && (
+                <TabsTrigger
+                  value="security"
+                  data-ocid="admin_panel.security.tab"
+                >
+                  Security
+                </TabsTrigger>
+              )}
             </TabsList>
 
             <TabsContent value="hero">
@@ -1183,9 +1189,11 @@ export default function AdminFrontPagePanel(props: Props) {
             <TabsContent value="faqs">
               <FAQsTab config={props.config} updateFAQs={props.updateFAQs} />
             </TabsContent>
-            <TabsContent value="security">
-              <AdminPasswordTab />
-            </TabsContent>
+            {props.allowPasswordChange !== false && (
+              <TabsContent value="security">
+                <AdminPasswordTab />
+              </TabsContent>
+            )}
           </Tabs>
         </SheetContent>
       </Sheet>

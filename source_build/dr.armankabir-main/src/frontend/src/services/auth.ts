@@ -46,6 +46,14 @@ export interface AdminAccount {
   display_name: string;
 }
 
+export interface ContentAdminAccount extends AdminAccount {
+  sessionType: 'admin_content';
+}
+
+function normalizeContentAdmin(admin: AdminAccount): ContentAdminAccount {
+  return { ...admin, sessionType: 'admin_content' };
+}
+
 function normalizeDoctor(user: DoctorAccount): DoctorAccount {
   return {
     ...user,
@@ -85,9 +93,19 @@ export const authService = {
   },
 
   /** Sign in to the public portal content manager */
-  async adminSignIn(username: string, password: string): Promise<{ admin: AdminAccount; is_admin: boolean }> {
+  async adminSignIn(username: string, password: string): Promise<
+    | { admin: ContentAdminAccount; is_admin: true }
+    | { admin: null; is_admin: false }
+  > {
     await prepareCsrfToken();
-    return post<{ admin: AdminAccount; is_admin: boolean }>('/auth/admin_login.php', { username, password });
+    const result = await post<{
+      admin?: AdminAccount | null;
+      is_admin: boolean;
+    }>('/auth/admin_login.php', { username, password });
+    if (!result.is_admin || !result.admin) {
+      return { admin: null, is_admin: false };
+    }
+    return { admin: normalizeContentAdmin(result.admin), is_admin: true };
   },
 
   /** Change the authenticated administrator password and rotate its session. */
@@ -99,10 +117,10 @@ export const authService = {
   },
 
   /** Restore a valid public portal admin session */
-  async verifyAdminSession(): Promise<AdminAccount | null> {
+  async verifyAdminSession(): Promise<ContentAdminAccount | null> {
     try {
       const result = await get<{ admin: AdminAccount }>('/auth/admin_verify.php');
-      return result?.admin ?? null;
+      return result?.admin ? normalizeContentAdmin(result.admin) : null;
     } catch (error) {
       if (isSessionUnavailable(error)) return null;
       throw error;

@@ -53,6 +53,11 @@ try {
         $where[] = 'a.is_public_request = :public_request';
         $params[':public_request'] = (int) $publicRequest;
     }
+
+    $scope = patientScopeFilter($user, $params, 'a.patient_id');
+    if ($scope !== null) {
+        $where[] = $scope;
+    }
     
     $whereClause = $where ? 'WHERE ' . implode(' AND ', $where) : '';
     

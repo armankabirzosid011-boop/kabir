@@ -13,6 +13,7 @@ try {
     $stmt->execute([':id' => $id]);
     $prescription = $stmt->fetch();
     if (!$prescription) errorResponse('Prescription not found', 404);
+    requirePatientReadScope($user, (int) $prescription['patient_id'], 'view_prescriptions');
     successResponse($prescription);
 } catch (\Exception $e) {
     error_log('Get prescription error: ' . $e->getMessage());

@@ -23,6 +23,7 @@ if ($missing) {
 if (!is_array($input['items']) || empty($input['items'])) {
     errorResponse('At least one invoice item is required', 400);
 }
+requirePatientScope($user, (int) $input['patient_id']);
 
 try {
     $db = Database::getInstance();

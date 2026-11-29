@@ -44,6 +44,11 @@ try {
         $where[] = 'p.payment_date <= :date_to';
         $params[':date_to'] = $dateTo;
     }
+
+    $scope = patientScopeFilter($user, $params, 'p.patient_id');
+    if ($scope !== null) {
+        $where[] = $scope;
+    }
     
     $whereClause = $where ? 'WHERE ' . implode(' AND ', $where) : '';
     

@@ -18,8 +18,13 @@ require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
 handleCors();
 requireMethod('GET');
+$user = requireAuth();
 
 $key = getParam('key', '');
+$allowedKeys = ['staff_shifts', 'staff_attendance', 'leave_requests'];
+if ($key !== '' && !in_array($key, $allowedKeys, true)) {
+    errorResponse('Access denied. This data key is not available through the staff data API.', 403);
+}
 try {
     $db = Database::getInstance();
     
@@ -41,7 +46,9 @@ try {
         $setting['setting_value'] = json_decode($setting['setting_value'], true);
         successResponse($setting);
     } else {
-        $stmt = $db->query('SELECT setting_key, setting_value, setting_group, updated_at FROM site_settings WHERE setting_group = \'app_data\' ORDER BY setting_key');
+        $placeholders = implode(',', array_fill(0, count($allowedKeys), '?'));
+        $stmt = $db->prepare("SELECT setting_key, setting_value, setting_group, updated_at FROM site_settings WHERE setting_group = 'app_data' AND setting_key IN ($placeholders) ORDER BY setting_key");
+        $stmt->execute($allowedKeys);
         $settings = $stmt->fetchAll();
         
         foreach ($settings as &$s) {

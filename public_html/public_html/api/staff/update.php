@@ -24,7 +24,7 @@ try {
     $db = Database::getInstance();
     
     // Fetch existing user
-    $stmt = $db->prepare('SELECT * FROM users WHERE id = :id');
+    $stmt = $db->prepare('SELECT id, email, full_name, name_bn, role, specialization, phone, photo_url, signature_url, bmdc_registration, is_active, created_at, updated_at FROM users WHERE id = :id');
     $stmt->execute([':id' => $id]);
     $existing = $stmt->fetch();
     

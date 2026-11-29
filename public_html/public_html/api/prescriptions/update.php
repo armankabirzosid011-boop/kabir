@@ -28,6 +28,7 @@ try {
     $stmt->execute([':id' => $id]);
     $existing = $stmt->fetch();
     if (!$existing) errorResponse('Prescription not found', 404);
+    requirePatientScope($user, (int) $existing['patient_id']);
     
     $db->beginTransaction();
     

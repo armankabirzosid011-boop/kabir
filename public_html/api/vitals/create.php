@@ -11,7 +11,6 @@ require_once __DIR__ . '/../auth/middleware.php';
 
 handleCors();
 requireMethod('POST');
-requireCsrfToken();
 
 $user = requireAuth();
 $input = getJsonInput();
@@ -49,6 +48,7 @@ try {
     ]);
     
     $vitalId = (int)$db->lastInsertId();
+    logAudit($user['id'], $patientId, 'create', 'vital_sign', $vitalId);
     
     successResponse(['id' => $vitalId], 'Vitals recorded successfully');
     

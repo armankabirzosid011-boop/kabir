@@ -14,6 +14,7 @@ try {
     $stmt->execute([':id' => $id]);
     $existing = $stmt->fetch();
     if (!$existing) errorResponse('Payment not found', 404);
+    requirePatientScope($user, (int) $existing['patient_id']);
     $stmt = $db->prepare("UPDATE payments SET status = 'cancelled', updated_at = NOW() WHERE id = :id");
     $stmt->execute([':id' => $id]);
     logAudit($user['id'], $existing['patient_id'], 'delete', 'payment', $id, $existing, null);

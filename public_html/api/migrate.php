@@ -618,4 +618,11 @@ function main() {
 }
 
 // Run main
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    header('Content-Type: application/json; charset=utf-8');
+    echo '{"success":false,"message":"This migration tool is CLI-only."}';
+    exit;
+}
+
 main();

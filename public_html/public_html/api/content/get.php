@@ -23,6 +23,7 @@ requireMethod('GET');
 
 $key = getParam('key', '');
 $group = getParam('group', '');
+$publicGroups = ['content', 'classroom', 'chamber', 'profile', 'prescription', 'frontpage', 'features', 'schedule', 'fees'];
 
 try {
     $db = Database::getInstance();
@@ -37,7 +38,7 @@ try {
         $stmt->execute([':key' => $key]);
         $setting = $stmt->fetch();
         
-        if (!$setting) {
+        if (!$setting || !in_array($setting['setting_group'], $publicGroups, true)) {
             // Return null for missing key
             successResponse(null);
         }
@@ -54,6 +55,9 @@ try {
         // Validate group format
         if (!preg_match('/^[a-zA-Z0-9_\-]+$/', $group)) {
             errorResponse('Invalid group format.', 400);
+        }
+        if (!in_array($group, $publicGroups, true)) {
+            errorResponse('The requested content group is not public.', 403);
         }
         
         $stmt = $db->prepare('SELECT setting_key, setting_value, setting_group, updated_at FROM site_settings WHERE setting_group = :group ORDER BY setting_key');
@@ -72,7 +76,9 @@ try {
         successResponse($settings);
     } else {
         // Return all site settings (excluding sensitive ones)
-        $stmt = $db->query("SELECT setting_key, setting_value, setting_group, updated_at FROM site_settings WHERE setting_group IN ('content', 'classroom', 'chamber', 'profile', 'prescription', 'frontpage', 'general', 'features', 'schedule', 'fees') ORDER BY setting_group, setting_key");
+        $placeholders = implode(',', array_fill(0, count($publicGroups), '?'));
+        $stmt = $db->prepare("SELECT setting_key, setting_value, setting_group, updated_at FROM site_settings WHERE setting_group IN ($placeholders) ORDER BY setting_group, setting_key");
+        $stmt->execute($publicGroups);
         $settings = $stmt->fetchAll();
         
         $result = [];

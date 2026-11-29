@@ -12,6 +12,8 @@ try {
     $where = ['p.status IN (\'pending\', \'unpaid\', \'overdue\')'];
     $params = [];
     if ($patientId) { $where[] = 'p.patient_id = :patient_id'; $params[':patient_id'] = (int)$patientId; }
+    $scope = patientScopeFilter($user, $params, 'p.patient_id');
+    if ($scope !== null) { $where[] = $scope; }
     $whereClause = 'WHERE ' . implode(' AND ', $where);
     $countStmt = $db->prepare("SELECT COUNT(*) as total FROM payments p $whereClause");
     $countStmt->execute($params);

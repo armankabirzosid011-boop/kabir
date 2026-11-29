@@ -36,6 +36,7 @@ try {
     if (!$patient) {
         errorResponse('Patient not found', 404);
     }
+    requirePatientScope($user, $id);
     
     // Decode JSON fields
     $patient['allergies'] = json_decode($patient['allergies'] ?? '[]', true) ?: [];

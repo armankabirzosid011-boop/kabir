@@ -16,6 +16,7 @@ try {
     $stmt->execute([':id' => $id]);
     $existing = $stmt->fetch();
     if (!$existing) errorResponse('Investigation not found', 404);
+    requirePatientScope($user, (int) $existing['patient_id']);
     $stmt = $db->prepare("UPDATE investigations SET result = :result, result_date = :result_date, status = 'completed', updated_at = NOW() WHERE id = :id");
     $stmt->execute([':result' => $result, ':result_date' => $input['result_date'] ?? date('Y-m-d H:i:s'), ':id' => $id]);
     $fetchStmt = $db->prepare('SELECT * FROM investigations WHERE id = :id');

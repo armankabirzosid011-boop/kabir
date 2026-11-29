@@ -32,6 +32,7 @@ try {
     if (!$existing) {
         errorResponse('Patient not found', 404);
     }
+    requirePatientScope($user, $id, 'manage_patient_records');
     
     // Build update fields
     $updates = [];

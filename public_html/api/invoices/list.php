@@ -32,6 +32,11 @@ try {
         $where[] = 'i.status = :status';
         $params[':status'] = $status;
     }
+
+    $scope = patientScopeFilter($user, $params, 'i.patient_id');
+    if ($scope !== null) {
+        $where[] = $scope;
+    }
     
     $whereClause = $where ? 'WHERE ' . implode(' AND ', $where) : '';
     

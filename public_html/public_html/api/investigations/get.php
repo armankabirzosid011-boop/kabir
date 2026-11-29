@@ -13,6 +13,7 @@ try {
     $stmt->execute([':id' => $id]);
     $inv = $stmt->fetch();
     if (!$inv) errorResponse('Investigation not found', 404);
+    requirePatientReadScope($user, (int) $inv['patient_id'], 'view_results');
     successResponse($inv);
 } catch (\Exception $e) {
     error_log('Get investigation error: ' . $e->getMessage());

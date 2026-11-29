@@ -13,6 +13,7 @@ try {
     $stmt->execute([':id' => $id]);
     $payment = $stmt->fetch();
     if (!$payment) errorResponse('Payment not found', 404);
+    requirePatientReadScope($user, (int) $payment['patient_id'], 'view_finances');
     successResponse($payment);
 } catch (\Exception $e) {
     error_log('Get payment error: ' . $e->getMessage());

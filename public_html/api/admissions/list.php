@@ -18,6 +18,8 @@ try {
     if ($status) { $where[] = 'a.status = :status'; $params[':status'] = $status; }
     $patientId = getParam('patientId', '');
     if ($patientId) { $where[] = 'a.patient_id = :patient_id'; $params[':patient_id'] = (int)$patientId; }
+    $scope = patientScopeFilter($user, $params, 'a.patient_id');
+    if ($scope !== null) { $where[] = $scope; }
     $whereClause = 'WHERE ' . implode(' AND ', $where);
     $countStmt = $db->prepare("SELECT COUNT(*) as total FROM admissions a $whereClause");
     $countStmt->execute($params);

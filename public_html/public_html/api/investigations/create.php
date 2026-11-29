@@ -19,6 +19,7 @@ $missing = validateRequired($input, ['patient_id', 'test_name']);
 if ($missing) {
     errorResponse('Missing required fields', 400, ['missing_fields' => $missing]);
 }
+requirePatientScope($user, (int) $input['patient_id']);
 
 try {
     $db = Database::getInstance();
