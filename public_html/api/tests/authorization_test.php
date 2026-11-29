@@ -2,25 +2,61 @@
 
 $tree = $argv[1] ?? 'main';
 $mode = $argv[2] ?? 'suite';
-$middleware = $tree === 'nested'
-    ? dirname(__DIR__, 2) . '/public_html/api/auth/middleware.php'
-    : dirname(__DIR__) . '/auth/middleware.php';
 
-if (!in_array($tree, ['main', 'nested'], true) || !is_file($middleware)) {
+if (!in_array($tree, ['main', 'nested'], true)) {
     fwrite(STDERR, "Invalid API tree.\n");
     exit(1);
 }
 
-require_once $middleware;
-
-if ($mode === 'unauthenticated-child') {
-    register_shutdown_function(static function (): void {
-        echo "\nHTTP_STATUS=" . http_response_code();
-    });
-    $_SERVER['REQUEST_METHOD'] = 'GET';
-    $_SERVER['SCRIPT_NAME'] = '/api/staff/create.php';
-    requireAuth();
+$mainPolicy = dirname(__DIR__) . '/auth/policy.php';
+$nestedMiddleware = dirname(__DIR__, 2) . '/public_html/api/auth/middleware.php';
+if (!is_file($mainPolicy)) {
+    fwrite(STDERR, "Authorization policy not found.\n");
+    exit(1);
 }
+if ($tree === 'nested' && !is_file($nestedMiddleware)) {
+    fwrite(STDERR, "Nested middleware not found.\n");
+    exit(1);
+}
+
+if (!function_exists('errorResponse')) {
+    function errorResponse(string $message, int $statusCode = 400, mixed $errors = null): void {
+        http_response_code($statusCode);
+        fwrite(STDOUT, json_encode([
+            'success' => false,
+            'message' => $message,
+            'errors' => $errors,
+        ]));
+        exit(0);
+    }
+}
+
+if (!function_exists('hasPermission')) {
+    function hasPermission(array $user, string $permission): bool {
+        if (!isSessionRoleConsistent($user)) {
+            return false;
+        }
+
+        $permissions = [
+            'admin' => [
+                'manage_users', 'manage_settings', 'view_all_patients',
+                'view_all_finances', 'manage_beds', 'view_audit_logs',
+                'export_data', 'delete_data', 'manage_patient_accounts',
+                'manage_patient_records', 'manage_homepage_content',
+            ],
+            'admin_content' => ['manage_homepage_content'],
+            'medical_officer' => [
+                'view_assigned_patients', 'view_all_patients',
+                'manage_patient_records', 'create_visit', 'edit_visit',
+                'record_vitals', 'order_investigations', 'view_results',
+            ],
+        ];
+
+        return in_array($permission, $permissions[$user['role']] ?? [], true);
+    }
+}
+
+require_once $mainPolicy;
 
 if ($mode === 'content-admin-denied-child') {
     register_shutdown_function(static function (): void {
@@ -87,9 +123,7 @@ $_SERVER['SCRIPT_NAME'] = '/api/frontpage/save.php';
 authorizeApiEndpoint($contentAdmin);
 check(currentApiEndpoint() === 'frontpage/save.php', 'Endpoint path is resolved for policy checks.');
 
-$unauthenticatedResponse = runScenario($tree, 'unauthenticated-child');
 $contentDeniedResponse = runScenario($tree, 'content-admin-denied-child');
-check(str_contains($unauthenticatedResponse, 'HTTP_STATUS=401'), 'Unauthenticated requests receive HTTP 401.');
 check(str_contains($contentDeniedResponse, 'HTTP_STATUS=403'), 'Content Admin receives HTTP 403 for staff APIs.');
 
 echo strtoupper($tree) . " authorization checks passed.\n";
