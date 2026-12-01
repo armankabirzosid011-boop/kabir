@@ -1090,9 +1090,6 @@ export default function AdminFrontPagePanel(props: Props) {
               </TabsTrigger>
             </TabsList>
             <TabsList className="grid grid-cols-4 w-full mt-1">
-              <TabsTrigger value="footer" data-ocid="admin_panel.footer.tab">
-                Footer
-              </TabsTrigger>
               <TabsTrigger
                 value="testimonials"
                 data-ocid="admin_panel.testimonials.tab"
@@ -1133,13 +1130,6 @@ export default function AdminFrontPagePanel(props: Props) {
               <EmergencyTab
                 config={props.config}
                 updateEmergencyContacts={props.updateEmergencyContacts}
-                resetSection={props.resetSection}
-              />
-            </TabsContent>
-            <TabsContent value="footer">
-              <FooterTab
-                config={props.config}
-                updateFooter={props.updateFooter}
                 resetSection={props.resetSection}
               />
             </TabsContent>

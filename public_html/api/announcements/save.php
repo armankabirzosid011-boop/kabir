@@ -1,0 +1,97 @@
+<?php
+require_once __DIR__ . '/common.php';
+
+handleCors();
+requireMethod('POST');
+$user = announcementAdmin();
+requireCsrfToken();
+$input = getJsonInput();
+
+$id = filter_var($input['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['allow_null' => true]]);
+if (array_key_exists('id', $input) && ($id === false || ($id !== null && $id < 1))) {
+    errorResponse('Invalid announcement ID.', 422);
+}
+foreach (['title_en', 'message_en'] as $field) {
+    if (!isset($input[$field]) || !is_string($input[$field])) errorResponse("{$field} is required.", 422);
+}
+$titleEn = trim((string) $input['title_en']);
+$messageEn = sanitizeAnnouncementHtml((string) $input['message_en']);
+$titleBn = trim((string) ($input['title_bn'] ?? ''));
+$messageBn = sanitizeAnnouncementHtml((string) ($input['message_bn'] ?? ''));
+if ($titleEn === '' || mb_strlen($titleEn) > 255 || $messageEn === '') errorResponse('English title and message are required.', 422);
+if (mb_strlen($titleBn) > 255 || mb_strlen($messageBn) > 20000) errorResponse('Bangla content is too long.', 422);
+
+$types = ['general','important','emergency','holiday','appointment','event','medical','custom'];
+$styles = ['popup','bar','both'];
+$dismissalModes = ['every_visit','session','until_dismissed','after_duration'];
+$type = (string) ($input['announcement_type'] ?? 'general');
+$style = (string) ($input['display_style'] ?? 'bar');
+$dismissalMode = (string) ($input['dismissal_mode'] ?? 'every_visit');
+$priority = filter_var($input['priority'] ?? 0, FILTER_VALIDATE_INT);
+$displayOrder = filter_var($input['display_order'] ?? 0, FILTER_VALIDATE_INT);
+$enabled = filter_var($input['is_enabled'] ?? true, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+$published = filter_var($input['is_published'] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+$duration = filter_var($input['dismissal_duration'] ?? 24, FILTER_VALIDATE_INT);
+if (!in_array($type, $types, true) || !in_array($style, $styles, true) || !in_array($dismissalMode, $dismissalModes, true)) errorResponse('Invalid announcement option.', 422);
+if ($priority === false || $priority < 0 || $priority > 1000 || $displayOrder === false || $displayOrder < 0 || $enabled === null || $published === null) errorResponse('Invalid status or priority.', 422);
+if ($duration === false || $duration < 1 || $duration > 8760) errorResponse('Dismissal duration must be 1 to 8760 hours.', 422);
+
+$buttonTextEn = trim((string) ($input['button_text_en'] ?? ''));
+$buttonTextBn = trim((string) ($input['button_text_bn'] ?? ''));
+$buttonUrl = validateAnnouncementUrl($input['button_url'] ?? null);
+$imagePath = $input['image_path'] ?? null;
+if ($imagePath !== null) {
+    if (!is_string($imagePath) || preg_match('~(^|[/.])\.{1,2}(/|$)~', $imagePath)) errorResponse('Invalid image path.', 422);
+    if (!str_starts_with($imagePath, '/assets/uploads/announcements/') && !str_starts_with($imagePath, '/public_html/assets/uploads/announcements/')) errorResponse('Image path must use the announcements upload directory.', 422);
+}
+$startAt = normalizeAnnouncementDate($input['start_at'] ?? null);
+$expiresAt = normalizeAnnouncementDate($input['expires_at'] ?? null);
+if ($startAt && $expiresAt && strtotime($expiresAt) <= strtotime($startAt)) errorResponse('Expiry must be after the start date.', 422);
+$userId = announcementUserId($user);
+
+try {
+    $db = Database::getInstance();
+    $db->beginTransaction();
+    $values = [
+        ':title_en'=>$titleEn, ':title_bn'=>$titleBn ?: null, ':message_en'=>$messageEn,
+        ':message_bn'=>$messageBn ?: null, ':image_path'=>$imagePath,
+        ':announcement_type'=>$type, ':display_style'=>$style,
+        ':button_text_en'=>$buttonTextEn ?: null, ':button_text_bn'=>$buttonTextBn ?: null,
+        ':button_url'=>$buttonUrl, ':priority'=>$priority, ':display_order'=>$displayOrder,
+        ':is_enabled'=>$enabled ? 1 : 0, ':is_published'=>$published ? 1 : 0,
+        ':start_at'=>$startAt, ':expires_at'=>$expiresAt,
+        ':dismissal_mode'=>$dismissalMode, ':dismissal_duration'=>$duration,
+        ':updated_by'=>$userId,
+    ];
+    if ($id !== false && $id !== null) {
+        $old = $db->prepare('SELECT * FROM homepage_announcements WHERE id = :id');
+        $old->execute([':id'=>$id]);
+        $oldRow = announcementRow($old);
+        if (!$oldRow) errorResponse('Announcement not found.', 404);
+        $oldImage = (string) ($oldRow['image_path'] ?? '');
+        if ($oldImage !== '' && $oldImage !== $imagePath) {
+            $relative = ltrim($oldImage, '/');
+            $file = realpath(__DIR__ . '/../../' . $relative);
+            $uploadRoot = realpath(__DIR__ . '/../../assets/uploads/announcements');
+            if ($file && $uploadRoot && str_starts_with($file, $uploadRoot . DIRECTORY_SEPARATOR)) {
+                @unlink($file);
+            }
+        }
+        $values[':id']=$id;
+        $stmt = $db->prepare('UPDATE homepage_announcements SET title_en=:title_en,title_bn=:title_bn,message_en=:message_en,message_bn=:message_bn,image_path=:image_path,announcement_type=:announcement_type,display_style=:display_style,button_text_en=:button_text_en,button_text_bn=:button_text_bn,button_url=:button_url,priority=:priority,display_order=:display_order,is_enabled=:is_enabled,is_published=:is_published,start_at=:start_at,expires_at=:expires_at,dismissal_mode=:dismissal_mode,dismissal_duration=:dismissal_duration,updated_by=:updated_by WHERE id=:id');
+        $stmt->execute($values);
+        logAudit($userId, null, 'update', 'homepage_announcement', $id, $oldRow, $values);
+    } else {
+        $values[':created_by']=$userId;
+        $stmt = $db->prepare('INSERT INTO homepage_announcements (title_en,title_bn,message_en,message_bn,image_path,announcement_type,display_style,button_text_en,button_text_bn,button_url,priority,display_order,is_enabled,is_published,start_at,expires_at,dismissal_mode,dismissal_duration,created_by,updated_by) VALUES (:title_en,:title_bn,:message_en,:message_bn,:image_path,:announcement_type,:display_style,:button_text_en,:button_text_bn,:button_url,:priority,:display_order,:is_enabled,:is_published,:start_at,:expires_at,:dismissal_mode,:dismissal_duration,:created_by,:updated_by)');
+        $stmt->execute($values);
+        $id=(int)$db->lastInsertId();
+        logAudit($userId, null, 'create', 'homepage_announcement', $id, null, $values);
+    }
+    $db->commit();
+    successResponse(['id'=>$id], 'Announcement saved');
+} catch (Throwable $e) {
+    if (isset($db) && $db->inTransaction()) $db->rollBack();
+    error_log('Announcement save error: ' . $e->getMessage());
+    errorResponse('Could not save announcement.', 500);
+}

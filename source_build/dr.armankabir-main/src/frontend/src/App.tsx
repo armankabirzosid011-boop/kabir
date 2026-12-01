@@ -18,7 +18,7 @@ import {
 import { Toaster } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { post } from "@/lib/apiClient";
+import { get, post } from "@/lib/apiClient";
 import {
   initializeServerStorage,
   resetServerStorage,
@@ -75,9 +75,18 @@ const InvestigationPaymentPage = lazy(
   () => import("./pages/InvestigationPaymentPage"),
 );
 const LandingPage = lazy(() => import("./pages/LandingPage"));
+const PublicClassroomPage = lazy(() => import("./pages/PublicClassroomPage"));
+const ClassroomManagementPage = lazy(() => import("./pages/admin/ClassroomManagementPage"));
+const CvManagementPage = lazy(() => import("./pages/admin/CvManagementPage"));
 const MedicalCalculatorsPage = lazy(() => import("./pages/MedicalCalculators"));
 const ContentAdminDashboardPage = lazy(
   () => import("./pages/dashboards/ContentAdminDashboard"),
+);
+const AnnouncementManagementPage = lazy(
+  () => import("./pages/admin/AnnouncementManagementPage"),
+);
+const FooterManagementPage = lazy(
+  () => import("./pages/admin/FooterManagementPage"),
 );
 const OtherPayment = lazy(() => import("./pages/OtherPayment"));
 const OutstandingBalances = lazy(() => import("./pages/OutstandingBalances"));
@@ -112,6 +121,10 @@ const PAGE_TITLES: Record<string, string> = {
   "/MedicalCalculators": "Medical Calculators",
   "/Admin": "Admin Dashboard",
   "/Admin/Content": "Website Content Management",
+  "/Admin/Announcements": "Announcement Management",
+  "/Admin/Footer": "Footer Management",
+  "/Admin/Classroom": "Classroom Management",
+  "/Admin/CV": "CV Management",
   "/Admin/Staff": "Staff Authentication & Management",
   "/Admin/Uploads": "File Upload Management",
   "/Admin/History": "Patient History Sheet Management",
@@ -164,6 +177,42 @@ const adminContentRoute = createRoute({
   component: () => (
     <AdminSectionPage section="content">
       <ContentAdminDashboardPage />
+    </AdminSectionPage>
+  ),
+});
+const adminAnnouncementsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin/Announcements",
+  component: () => (
+    <AdminSectionPage section="announcements">
+      <AnnouncementManagementPage />
+    </AdminSectionPage>
+  ),
+});
+const adminFooterRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin/Footer",
+  component: () => (
+    <AdminSectionPage section="footer">
+      <FooterManagementPage />
+    </AdminSectionPage>
+  ),
+});
+const adminClassroomRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin/Classroom",
+  component: () => (
+    <AdminSectionPage section="classroom">
+      <ClassroomManagementPage />
+    </AdminSectionPage>
+  ),
+});
+const adminCvRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin/CV",
+  component: () => (
+    <AdminSectionPage section="cv">
+      <CvManagementPage />
     </AdminSectionPage>
   ),
 });
@@ -313,6 +362,11 @@ const outstandingBalancesRoute = createRoute({
   path: "/OutstandingBalances",
   component: OutstandingBalances,
 });
+const publicClassroomRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/classroom",
+  component: PublicClassroomPage,
+});
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -323,6 +377,10 @@ const routeTree = rootRoute.addChildren([
   medicalCalculatorsRoute,
   adminDashboardRoute,
   adminContentRoute,
+  adminAnnouncementsRoute,
+  adminFooterRoute,
+  adminClassroomRoute,
+  adminCvRoute,
   adminStaffRoute,
   adminUploadsRoute,
   adminHistoryRoute,
@@ -344,6 +402,7 @@ const routeTree = rootRoute.addChildren([
   otherPaymentRoute,
   outstandingBalancesRoute,
   registrarDashboardRoute,
+  publicClassroomRoute,
 ]);
 const router = createRouter({ routeTree });
 
@@ -592,6 +651,33 @@ function StudentPortal({
   session: ClassroomStudentSession;
   onSignOut: () => void;
 }) {
+  const [dashboard, setDashboard] = useState<{
+    my_courses?: Array<{ id:number; title:string; description?:string; thumbnail_url?:string; progress_percentage?:number }>;
+    lessons_completed?: number;
+    overall_progress?: number;
+    upcoming_exams?: Array<{ id:number; title:string; exam_date:string; start_time:string; subject?:string }>;
+    recent_announcements?: Array<{ id:number; title:string; content:string }>;
+  }>({});
+  const [selectedCourse, setSelectedCourse] = useState<number | null>(null);
+  const [courseDetail, setCourseDetail] = useState<any>(null);
+  useEffect(() => {
+    let active = true;
+    get<any>("/classroom/dashboard.php")
+      .then((value) => { if (active) setDashboard(value); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [session.user.id]);
+
+  const openCourse = async (courseId: number) => {
+    setSelectedCourse(courseId);
+    try {
+      const detail = await get<any>("/classroom/courses/get.php", { id: courseId });
+      setCourseDetail(detail);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not open course.");
+    }
+  };
+
   return (
     <main className="min-h-screen bg-background px-4 py-10">
       <div className="mx-auto max-w-3xl space-y-6">
@@ -611,19 +697,22 @@ function StudentPortal({
             <BookOpen className="h-5 w-5 text-primary" />
             My Courses
           </h2>
-          {session.dashboard.enrolled_courses.length > 0 ? (
-            <ul className="divide-y">
-              {session.dashboard.enrolled_courses.map((course) => (
-                <li key={course.course_id} className="py-3">
-                  <p className="font-medium">{course.course_title}</p>
-                  {course.category && (
-                    <p className="text-sm text-muted-foreground">
-                      {course.category}
-                    </p>
-                  )}
-                </li>
+          {(dashboard.my_courses?.length ?? session.dashboard.enrolled_courses.length) > 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(dashboard.my_courses ?? session.dashboard.enrolled_courses.map((course) => ({
+                id: course.course_id,
+                title: course.course_title,
+                category: course.category,
+                thumbnail_url: course.thumbnail_url,
+                progress_percentage: 0,
+              }))).map((course) => (
+                <button key={course.id} type="button" onClick={() => void openCourse(course.id)} className="rounded-xl border p-4 text-left hover:border-primary">
+                  <p className="font-medium">{course.title}</p>
+                  {course.description && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{course.description}</p>}
+                  <p className="mt-2 text-xs text-muted-foreground">Progress: {Math.round(Number(course.progress_percentage ?? 0))}%</p>
+                </button>
               ))}
-            </ul>
+            </div>
           ) : (
             <p className="text-sm text-muted-foreground">
               You are signed in, but no courses are enrolled yet. Contact the
@@ -631,6 +720,48 @@ function StudentPortal({
             </p>
           )}
         </section>
+        {selectedCourse && courseDetail && (
+          <section className="rounded-xl border bg-card p-5">
+            <h2 className="font-semibold">{courseDetail.course?.title || "Course"}</h2>
+            <div className="mt-4 space-y-2">
+              {(courseDetail.lessons ?? []).map((lesson: any) => (
+                <button
+                  key={lesson.id}
+                  type="button"
+                  className="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm hover:border-primary"
+                  onClick={async () => {
+                    try {
+                      const result = await get<any>("/classroom/lessons/get.php", { id: lesson.id });
+                      toast.success(result.lesson.title);
+                    } catch (error) {
+                      toast.error(error instanceof Error ? error.message : "Could not open lesson.");
+                    }
+                  }}
+                >
+                  <span>{lesson.title}</span>
+                  <span className="text-xs text-muted-foreground">{lesson.estimated_duration || ""}</span>
+                </button>
+              ))}
+              {(courseDetail.lessons ?? []).length === 0 && (
+                <p className="text-sm text-muted-foreground">No published lessons are available yet.</p>
+              )}
+            </div>
+          </section>
+        )}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <section className="rounded-xl border bg-card p-5">
+            <h2 className="font-semibold">Upcoming Exams</h2>
+            {(dashboard.upcoming_exams?.length ?? 0) > 0 ? (
+              <ul className="mt-3 space-y-2">{dashboard.upcoming_exams?.map((exam)=><li key={exam.id} className="text-sm"><strong>{exam.title}</strong><p className="text-xs text-muted-foreground">{exam.exam_date} · {exam.start_time} · {exam.subject || "General"}</p></li>)}</ul>
+            ) : <p className="mt-2 text-sm text-muted-foreground">No upcoming exams.</p>}
+          </section>
+          <section className="rounded-xl border bg-card p-5">
+            <h2 className="font-semibold">Recent Announcements</h2>
+            {(dashboard.recent_announcements?.length ?? 0) > 0 ? (
+              <ul className="mt-3 space-y-2">{dashboard.recent_announcements?.map((notice)=><li key={notice.id} className="text-sm"><strong>{notice.title}</strong><p className="line-clamp-2 text-xs text-muted-foreground">{notice.content}</p></li>)}</ul>
+            ) : <p className="mt-2 text-sm text-muted-foreground">No recent announcements.</p>}
+          </section>
+        </div>
       </div>
     </main>
   );
@@ -1639,7 +1770,7 @@ function AppRoot() {
     };
   }, [storageOwner]);
   const handleStudentSignOut = useCallback(async () => {
-    await authService.signOut();
+    await authService.signOutStudent();
     setStudentSession(null);
   }, []);
 

@@ -1,6 +1,10 @@
 export type AdminSection =
 	| "dashboard"
 	| "content"
+	| "announcements"
+	| "footer"
+	| "classroom"
+	| "cv"
 	| "staff"
 	| "uploads"
 	| "history"
@@ -18,7 +22,7 @@ export function canAccessAdminSection(
 	if (principal === "system-admin") return true;
 	return (
 		principal === "content-admin" &&
-		(section === "dashboard" || section === "content")
+		(section === "dashboard" || section === "content" || section === "announcements" || section === "footer")
 	);
 }
 
@@ -34,6 +38,10 @@ export function getAdminPrincipal(
 const adminSectionByPath: Record<string, AdminSection> = {
 	"/Admin": "dashboard",
 	"/Admin/Content": "content",
+	"/Admin/Announcements": "announcements",
+	"/Admin/Footer": "footer",
+	"/Admin/Classroom": "classroom",
+	"/Admin/CV": "cv",
 	"/Admin/Staff": "staff",
 	"/Admin/Uploads": "uploads",
 	"/Admin/History": "history",
@@ -48,6 +56,8 @@ const contentAdminPaths = new Set([
 	"/Dashboard",
 	"/Admin",
 	"/Admin/Content",
+	"/Admin/Announcements",
+	"/Admin/Footer",
 ]);
 
 export function canAccessAdminPath(

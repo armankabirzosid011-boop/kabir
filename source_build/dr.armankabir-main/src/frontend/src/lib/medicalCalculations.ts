@@ -110,6 +110,83 @@ export function calculatePregnancyDueDate(lastMenstrualPeriod: string): string {
 	return date.toISOString().slice(0, 10);
 }
 
+function parseDateOnly(value: string, label: string): Date {
+	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+	const message =
+		label === "date of birth"
+			? "Enter a valid date of birth."
+			: `Enter a valid ${label}.`;
+	if (!match) throw new RangeError(message);
+	const [, yearText, monthText, dayText] = match;
+	const year = Number(yearText);
+	const month = Number(monthText) - 1;
+	const day = Number(dayText);
+	const date = new Date(0);
+	date.setUTCHours(0, 0, 0, 0);
+	date.setUTCFullYear(year, month, day);
+	if (
+		year < 1 ||
+		date.getUTCFullYear() !== year ||
+		date.getUTCMonth() !== month ||
+		date.getUTCDate() !== day
+	) {
+		throw new RangeError(message);
+	}
+	return date;
+}
+
+function addCalendarMonths(date: Date, count: number): Date {
+	const totalMonths = date.getUTCFullYear() * 12 + date.getUTCMonth() + count;
+	const year = Math.floor(totalMonths / 12);
+	const month = totalMonths - year * 12;
+	const endOfMonth = new Date(0);
+	endOfMonth.setUTCHours(0, 0, 0, 0);
+	endOfMonth.setUTCFullYear(year, month + 1, 0);
+	const lastDayOfMonth = endOfMonth.getUTCDate();
+	const result = new Date(0);
+	result.setUTCHours(0, 0, 0, 0);
+	result.setUTCFullYear(
+		year,
+		month,
+		Math.min(date.getUTCDate(), lastDayOfMonth),
+	);
+	return result;
+}
+
+export function calculateAge(
+	dateOfBirth: string,
+	asOfDate?: string,
+): { years: number; months: number; days: number } {
+	const birthDate = parseDateOnly(dateOfBirth, "date of birth");
+	const now = new Date();
+	const currentDate =
+		asOfDate ??
+		`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+	const today = parseDateOnly(currentDate, "current date");
+	if (birthDate > today) {
+		throw new RangeError("Date of birth cannot be in the future.");
+	}
+
+	let years = today.getUTCFullYear() - birthDate.getUTCFullYear();
+	let yearAnchor = addCalendarMonths(birthDate, years * 12);
+	if (yearAnchor > today) {
+		years -= 1;
+		yearAnchor = addCalendarMonths(birthDate, years * 12);
+	}
+
+	let months =
+		(today.getUTCFullYear() - yearAnchor.getUTCFullYear()) * 12 +
+		today.getUTCMonth() -
+		yearAnchor.getUTCMonth();
+	let monthAnchor = addCalendarMonths(yearAnchor, months);
+	if (monthAnchor > today) {
+		months -= 1;
+		monthAnchor = addCalendarMonths(yearAnchor, months);
+	}
+	const days = (today.getTime() - monthAnchor.getTime()) / 86_400_000;
+	return { years, months, days };
+}
+
 export function calculateBmr(
 	weightKg: number,
 	heightCm: number,

@@ -186,6 +186,10 @@ export const authService = {
       clearCsrfToken();
     }
   },
+  /** Sign out of the classroom student session specifically. */
+  async signOutStudent(): Promise<void> {
+    await post('/classroom/auth/logout.php', {});
+  },
 
   /** Get pending staff accounts for admin approval */
   async getPendingAccounts(): Promise<DoctorAccount[]> {

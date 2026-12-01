@@ -43,7 +43,8 @@ try {
     
     // First, find the classroom student record to check status
     $stmtStudent = $db->prepare(''
-        . 'SELECT cs.*, cs.status AS student_status, u.*, u.password_hash, u.full_name, u.name_bn, u.role, u.is_active, u.registration_status '
+        . 'SELECT cs.id AS classroom_student_id, cs.student_id, cs.full_name AS classroom_full_name, cs.status AS student_status, '
+        . 'u.id AS user_id, u.email, u.password_hash, u.full_name, u.name_bn, u.role, u.is_active, u.registration_status, u.photo_url '
         . 'FROM classroom_students cs '
         . 'JOIN users u ON cs.user_id = u.id '
         . 'WHERE u.email = :email AND u.role = "student" '
@@ -55,7 +56,7 @@ try {
     if (!$student) {
         // Try finding directly in users table (for legacy or different flow)
         $stmtUser = $db->prepare(''
-            . 'SELECT u.*, cs.status as student_status, cs.student_id '
+            . 'SELECT u.id AS user_id, u.*, cs.id AS classroom_student_id, cs.status AS student_status, cs.student_id '
             . 'FROM users u '
             . 'LEFT JOIN classroom_students cs ON u.id = cs.user_id '
             . 'WHERE u.email = :email AND u.role = "student" '
@@ -101,7 +102,8 @@ try {
     }
     
     // Create session in user_sessions table (using the user_id from classroom_students)
-    $token = createSession($student['id']);
+    $userId = (int) ($student['user_id'] ?? $student['id']);
+    $token = createSession($userId);
     
     // Set secure HttpOnly cookie
     setcookie('session_token', $token, [
@@ -115,22 +117,22 @@ try {
     
     // Update last login
     $updateStmt = $db->prepare('UPDATE users SET last_login_at = NOW() WHERE id = :id');
-    $updateStmt->execute([':id' => $student['id']]);
+    $updateStmt->execute([':id' => $userId]);
     
     // Log successful login
-    logAudit($student['id'], null, 'login', 'user', $student['id']);
+    logAudit($userId, null, 'login', 'user', $userId);
     
-    // Get student progress data for dashboard
-    $progressStmt = $db->prepare(''
-        . 'SELECT cp.course_id, cp.progress_percentage, cp.completed_at, c.title as course_title, c.category '
-        . 'FROM classroom_progress cp '
-        . 'JOIN classroom_enrollments ce ON cp.enrollment_id = ce.id '
+    $classroomStudentId = (int) ($student['classroom_student_id'] ?? $student['id']);
+    // Get recent lesson progress data for dashboard
+    $progressStmt = $db->prepare(
+        'SELECT ce.course_id, clp.progress_percentage, clp.completed_at, c.title AS course_title, c.category '
+        . 'FROM classroom_lesson_progress clp '
+        . 'JOIN classroom_enrollments ce ON clp.enrollment_id = ce.id '
         . 'JOIN classroom_courses c ON ce.course_id = c.id '
-        . 'WHERE cp.student_id = :student_id '
-        . 'ORDER BY cp.last_accessed_at DESC '
-        . 'LIMIT 5'
+        . 'WHERE ce.student_id = :student_id '
+        . 'ORDER BY clp.last_accessed_at DESC LIMIT 5'
     );
-    $progressStmt->execute([':student_id' => $student['id']]);
+    $progressStmt->execute([':student_id' => $classroomStudentId]);
     $recentProgress = $progressStmt->fetchAll(PDO::FETCH_ASSOC);
     
     // Get enrolled courses
@@ -141,12 +143,12 @@ try {
         . 'WHERE ce.student_id = :student_id AND ce.status = "enrolled" '
         . 'ORDER BY ce.enrolled_at DESC'
     );
-    $enrollmentsStmt->execute([':student_id' => $student['id']]);
+    $enrollmentsStmt->execute([':student_id' => $classroomStudentId]);
     $enrolledCourses = $enrollmentsStmt->fetchAll(PDO::FETCH_ASSOC);
     
     successResponse([
         'user' => [
-            'id' => (int)$student['id'],
+            'id' => $userId,
             'email' => $student['email'],
             'full_name' => $student['full_name'],
             'name_bn' => $student['name_bn'],

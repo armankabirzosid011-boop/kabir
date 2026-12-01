@@ -10,9 +10,11 @@
 
 require_once __DIR__ . '/../../config_loader.php';
 require_once __DIR__ . '/../../helpers.php';
+require_once __DIR__ . '/../../auth/middleware.php';
 
 handleCors();
 requireMethod('GET');
+$user = requireAuth();
 
 $quizId = (int)getParam('id');
 
@@ -37,11 +39,26 @@ try {
     if (!$quiz) {
         errorResponse('Quiz not found.', 404);
     }
+    if ((int) ($quiz['is_published'] ?? 0) !== 1) {
+        errorResponse('This quiz is not published.', 403);
+    }
+    $studentStmt = $db->prepare('SELECT id,status FROM classroom_students WHERE user_id = :user_id LIMIT 1');
+    $studentStmt->execute([':user_id' => $user['id']]);
+    $student = $studentStmt->fetch(PDO::FETCH_ASSOC);
+    if (!$student || $student['status'] !== 'approved') {
+        errorResponse('An approved student profile is required.', 403);
+    }
+    $enrollmentStmt = $db->prepare(
+        "SELECT id FROM classroom_enrollments WHERE student_id = :student_id AND course_id = :course_id AND status IN ('enrolled','completed') LIMIT 1"
+    );
+    $enrollmentStmt->execute([':student_id' => $student['id'], ':course_id' => $quiz['course_id']]);
+    if (!$enrollmentStmt->fetchColumn()) {
+        errorResponse('You are not enrolled in this course.', 403);
+    }
     
     // Get questions with options (but mark correct as unknown until submission)
     $questionsStmt = $db->prepare(''
-        . 'SELECT qq.id, qq.question_text, qq.question_text_bn, qq.points, '
-        . 'qq.explanation, qq.explanation_bn, qq.order_index '
+        . 'SELECT qq.id, qq.question_text, qq.question_text_bn, qq.points, qq.order_index '
         . 'FROM classroom_quiz_questions qq '
         . 'WHERE qq.quiz_id = :quiz_id '
         . 'ORDER BY qq.order_index ASC'

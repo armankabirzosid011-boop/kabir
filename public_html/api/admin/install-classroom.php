@@ -273,6 +273,54 @@ $statements = [
             CONSTRAINT fk_ca_course FOREIGN KEY (course_id) REFERENCES classroom_courses(id) ON DELETE SET NULL,
             CONSTRAINT fk_ca_user FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    'classroom_exam_schedules' => "
+        CREATE TABLE IF NOT EXISTS classroom_exam_schedules (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            title VARCHAR(255) NOT NULL,
+            description TEXT DEFAULT NULL,
+            subject VARCHAR(255) DEFAULT NULL,
+            exam_date DATE NOT NULL,
+            start_time TIME NOT NULL,
+            duration_minutes INT UNSIGNED NOT NULL DEFAULT 60,
+            instructions TEXT DEFAULT NULL,
+            status ENUM('upcoming','ongoing','completed','cancelled') NOT NULL DEFAULT 'upcoming',
+            is_published TINYINT(1) NOT NULL DEFAULT 0,
+            is_public TINYINT(1) NOT NULL DEFAULT 1,
+            created_by BIGINT UNSIGNED NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX idx_exam_date (exam_date, start_time),
+            INDEX idx_exam_public (is_published, is_public),
+            CONSTRAINT fk_exams_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    'classroom_class_schedules' => "
+        CREATE TABLE IF NOT EXISTS classroom_class_schedules (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            course_id BIGINT UNSIGNED DEFAULT NULL,
+            lesson_id BIGINT UNSIGNED DEFAULT NULL,
+            title VARCHAR(255) NOT NULL,
+            subject VARCHAR(255) DEFAULT NULL,
+            topic VARCHAR(255) DEFAULT NULL,
+            instructor_name VARCHAR(255) DEFAULT NULL,
+            class_date DATE NOT NULL,
+            start_time TIME NOT NULL,
+            end_time TIME NOT NULL,
+            class_type ENUM('online','offline','recorded') NOT NULL DEFAULT 'online',
+            meeting_url VARCHAR(1000) DEFAULT NULL,
+            venue VARCHAR(500) DEFAULT NULL,
+            description TEXT DEFAULT NULL,
+            preparation_instructions TEXT DEFAULT NULL,
+            is_published TINYINT(1) NOT NULL DEFAULT 0,
+            is_public TINYINT(1) NOT NULL DEFAULT 1,
+            status ENUM('upcoming','ongoing','completed','cancelled') NOT NULL DEFAULT 'upcoming',
+            created_by BIGINT UNSIGNED NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX idx_class_date (class_date, start_time),
+            INDEX idx_class_public (is_published, is_public),
+            CONSTRAINT fk_schedule_course FOREIGN KEY (course_id) REFERENCES classroom_courses(id) ON DELETE SET NULL,
+            CONSTRAINT fk_schedule_lesson FOREIGN KEY (lesson_id) REFERENCES classroom_lessons(id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 ];
 
 $created = [];
@@ -285,6 +333,24 @@ foreach ($statements as $table => $sql) {
         if ($check->fetch()) {
             $skipped[] = $table;
             continue;
+        }
+
+        // Add backward-compatible LMS resource metadata when upgrading an existing installation.
+        $alterStatements = [
+            'subject' => "ALTER TABLE classroom_resources ADD COLUMN subject VARCHAR(255) DEFAULT NULL",
+            'is_featured' => "ALTER TABLE classroom_resources ADD COLUMN is_featured TINYINT(1) NOT NULL DEFAULT 0",
+            'is_published' => "ALTER TABLE classroom_resources ADD COLUMN is_published TINYINT(1) NOT NULL DEFAULT 1",
+            'is_public' => "ALTER TABLE classroom_resources ADD COLUMN is_public TINYINT(1) NOT NULL DEFAULT 0",
+        ];
+        foreach ($alterStatements as $column => $alterSql) {
+            try {
+                $columnCheck = $db->query("SHOW COLUMNS FROM classroom_resources LIKE " . $db->quote($column));
+                if (!$columnCheck->fetch()) {
+                    $db->exec($alterSql);
+                }
+            } catch (Throwable $e) {
+                $failed['classroom_resources_metadata_' . $column] = $e->getMessage();
+            }
         }
         $db->exec($sql);
         $created[] = $table;

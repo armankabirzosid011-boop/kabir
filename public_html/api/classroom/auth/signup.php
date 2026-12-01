@@ -76,7 +76,7 @@ if ($existing) {
         $stmtCheck->execute([':user_id' => $existing['id']]);
         if ($stmtCheck->fetchColumn()) {
             $updateStudent = $db->prepare('
-                UPDATE classroom_students SET student_id = :student_id, full_name = :full_name, status = "pending", approved_date = NULL, rejected_at = NULL, suspended_at = NULL WHERE user_id = :user_id
+                UPDATE classroom_students SET student_id = :student_id, full_name = :full_name, status = "pending", approval_date = NULL, rejected_at = NULL, suspended_at = NULL WHERE user_id = :user_id
             ');
             $updateStudent->execute([
                 ':student_id' => $studentId,

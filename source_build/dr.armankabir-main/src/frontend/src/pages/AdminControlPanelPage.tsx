@@ -59,6 +59,10 @@ const unavailableSections: Partial<
 const sectionTitles: Record<AdminSection, string> = {
 	dashboard: "Dashboard",
 	content: "Website Content Management",
+	announcements: "Announcement Management",
+	footer: "Footer Management",
+	classroom: "Classroom Management",
+	cv: "CV Management",
 	staff: "Staff Authentication & Management",
 	uploads: "File Upload Management",
 	history: "Patient History Sheet Management",

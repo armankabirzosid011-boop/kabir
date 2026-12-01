@@ -32,6 +32,9 @@ import {
 	LayoutDashboard,
 	LockKeyhole,
 	LogOut,
+	Megaphone,
+	PanelBottom,
+	GraduationCap,
 	Receipt,
 	Settings,
 	ShieldCheck,
@@ -65,6 +68,10 @@ type AppRoute =
 	| "/RegistrarDashboard"
 	| "/Admin"
 	| "/Admin/Content"
+	| "/Admin/Announcements"
+	| "/Admin/Footer"
+	| "/Admin/Classroom"
+	| "/Admin/CV"
 	| "/Admin/Staff"
 	| "/Admin/Uploads"
 	| "/Admin/History"
@@ -382,6 +389,30 @@ const ADMIN_NAVIGATION: AdminNavigationItem[] = [
 		title: "Website Content Management",
 		to: "/Admin/Content",
 		icon: Globe2,
+	},
+	{
+		section: "announcements",
+		title: "Announcement Management",
+		to: "/Admin/Announcements",
+		icon: Megaphone,
+	},
+	{
+		section: "footer",
+		title: "Footer Management",
+		to: "/Admin/Footer",
+		icon: PanelBottom,
+	},
+	{
+		section: "classroom",
+		title: "Classroom Management",
+		to: "/Admin/Classroom",
+		icon: GraduationCap,
+	},
+	{
+		section: "cv",
+		title: "CV Management",
+		to: "/Admin/CV",
+		icon: FileText,
 	},
 	{
 		section: "staff",

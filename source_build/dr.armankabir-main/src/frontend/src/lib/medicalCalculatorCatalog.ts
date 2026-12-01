@@ -3,6 +3,7 @@ import {
 	type GlucoseUnit,
 	type News2Consciousness,
 	type News2OxygenScale,
+	calculateAge,
 	calculateAnionGap,
 	calculateBmi,
 	calculateBmr,
@@ -336,6 +337,30 @@ const phaseOne: MedicalCalculator[] = [
 			).toFixed(2),
 			unit: "m²",
 		}),
+	),
+	medical(
+		"age-calculator",
+		"Age Calculator",
+		"Calculates age in completed calendar years, months, and days.",
+		"Calendar date difference from date of birth to today",
+		"An age estimate based on calendar dates. Check the entered date of birth before relying on the result.",
+		[{ key: "dob", label: "Date of Birth", type: "date" }],
+		[],
+		(values) => {
+			const age = calculateAge(values.dob);
+			const years = `${age.years} year${age.years === 1 ? "" : "s"}`;
+			const months = `${age.months} month${age.months === 1 ? "" : "s"}`;
+			const days = `${age.days} day${age.days === 1 ? "" : "s"}`;
+			return { value: `Age: ${years}, ${months}, ${days}.` };
+		},
+		(values) => {
+			try {
+				calculateAge(values.dob);
+				return null;
+			} catch (error) {
+				return error instanceof RangeError ? error.message : null;
+			}
+		},
 	),
 ];
 

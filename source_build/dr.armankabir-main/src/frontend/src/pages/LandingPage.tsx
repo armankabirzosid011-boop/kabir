@@ -10,8 +10,10 @@
 import AdminFrontPagePanel from "@/components/AdminFrontPagePanel";
 import AdminVideoLibrary from "@/components/AdminVideoLibrary";
 import EmergencyConsultationModal from "@/components/EmergencyConsultationModal";
+import FloatingMedicalCalculator from "@/components/FloatingMedicalCalculator";
 import GallerySection from "@/components/GallerySection";
-import MedicalCalculators from "@/components/MedicalCalculators";
+import HomepageAnnouncement from "@/components/HomepageAnnouncement";
+import HomepageFooter from "@/components/HomepageFooter";
 import MedicalVideoLibrary from "@/components/MedicalVideoLibrary";
 import PrescriptionPDFManager from "@/components/PrescriptionPDFManager";
 import TestimonialsSection from "@/components/TestimonialsSection";
@@ -47,6 +49,7 @@ import { doctors } from "@/data/doctorsData";
 import type { DoctorKey } from "@/data/doctorsData";
 import { useDoctorContent } from "@/hooks/useDoctorContent";
 import { useSiteConfig } from "@/hooks/useSiteConfig";
+import { get } from "@/lib/apiClient";
 import { storage } from "@/lib/storageAdapter";
 import { appointmentService } from "@/services/appointments";
 import {
@@ -57,7 +60,6 @@ import {
   Building2,
   CalendarDays,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -1665,12 +1667,67 @@ function CVContent({
 }) {
   const { getContent } = useDoctorContent();
   const doc = getContent(doctorKey);
-  const cv = doc.cv;
+	const [databaseCv, setDatabaseCv] = useState<{
+		pdf_path?: string | null;
+		qualifications?: Array<Record<string, unknown>>;
+		experience?: Array<Record<string, unknown>>;
+		publications?: Array<Record<string, unknown>>;
+		awards?: Array<Record<string, unknown>>;
+		memberships?: Array<Record<string, unknown>>;
+	} | null>(null);
+	useEffect(() => {
+		let active = true;
+		get<Record<string, any>>("/doctor-cv/get.php", { doctor_id: doctorKey })
+			.then((value) => {
+				if (!active) return;
+				const hasDatabaseContent =
+					Boolean(value?.doctor_name_en) ||
+					Boolean(value?.pdf_path) ||
+					(Array.isArray(value?.qualifications) &&
+						value.qualifications.length > 0) ||
+					(Array.isArray(value?.experience) && value.experience.length > 0) ||
+					(Array.isArray(value?.publications) &&
+						value.publications.length > 0) ||
+					(Array.isArray(value?.awards) && value.awards.length > 0) ||
+					(Array.isArray(value?.memberships) && value.memberships.length > 0);
+				setDatabaseCv(hasDatabaseContent ? value : null);
+			})
+			.catch(() => {
+				if (active) setDatabaseCv(null);
+			});
+		return () => {
+			active = false;
+		};
+	}, [doctorKey]);
+	const cv = databaseCv
+		? {
+				qualifications: (databaseCv.qualifications ?? []).map((entry) => ({
+					degree: String(entry.degree ?? ""),
+					institution: String(entry.institution ?? ""),
+					year: String(entry.year ?? ""),
+				})),
+				experience: (databaseCv.experience ?? []).map((entry) => ({
+					title: String(entry.title ?? ""),
+					institution: String(entry.institution ?? ""),
+					period: String(entry.period ?? ""),
+				})),
+				publications: (databaseCv.publications ?? [])
+					.map((entry) => String(entry.text ?? ""))
+					.filter(Boolean),
+				awards: (databaseCv.awards ?? [])
+					.map((entry) => String(entry.text ?? ""))
+					.filter(Boolean),
+				memberships: (databaseCv.memberships ?? [])
+					.map((entry) => String(entry.text ?? ""))
+					.filter(Boolean),
+			}
+		: doc.cv;
+	const cvPdfUrl = databaseCv?.pdf_path || doc.cvPdfUrl;
   const color = doctorKey === "arman" ? "text-primary" : "text-rose-600";
   const bg = doctorKey === "arman" ? "bg-primary" : "bg-rose-600";
 
   const [showPdfEdit, setShowPdfEdit] = useState(false);
-  const [pdfUrl, setPdfUrl] = useState(doc.cvPdfUrl || "");
+	const [pdfUrl, setPdfUrl] = useState(cvPdfUrl || "");
   const [showCvEdit, setShowCvEdit] = useState(false);
   const [cvEditForm, setCvEditForm] = useState<{
     qualifications: any[];
@@ -1695,41 +1752,8 @@ function CVContent({
   return (
     <div className="space-y-6">
       <div className="flex justify-end print:hidden gap-2">
-        {isAdmin && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-2 border-amber-300 text-amber-700 hover:bg-amber-50"
-            onClick={() => setShowPdfEdit(true)}
-            data-ocid="cv.pdf.open_modal_button"
-          >
-            <Edit className="w-3.5 h-3.5" />
-            Update CV PDF
-          </Button>
-        )}
-        {isAdmin && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-2 border-blue-300 text-blue-700 hover:bg-blue-50"
-            onClick={() => {
-              setCvEditForm({
-                qualifications: cv.qualifications || [],
-                experience: cv.experience || [],
-                publications: cv.publications || [],
-                awards: cv.awards || [],
-                memberships: cv.memberships || [],
-              });
-              setShowCvEdit(true);
-            }}
-            data-ocid="cv.edit.open_modal_button"
-          >
-            <Edit className="w-3.5 h-3.5" />
-            Edit CV Content
-          </Button>
-        )}
-        {doc.cvPdfUrl ? (
-          <a href={doc.cvPdfUrl} download>
+				{cvPdfUrl ? (
+					<a href={cvPdfUrl} target="_blank" rel="noopener noreferrer">
             <Button variant="outline" className="gap-2">
               <Download className="w-4 h-4" />
               Download CV as PDF
@@ -2632,10 +2656,7 @@ function StaffApprovalsAdmin() {
       const idx = registry.findIndex((d: any) => d.id === id);
       if (idx >= 0) {
         registry[idx] = { ...registry[idx], status: "approved" };
-        storage.setItem(
-          "medicare_doctors_registry",
-          JSON.stringify(registry),
-        );
+				storage.setItem("medicare_doctors_registry", JSON.stringify(registry));
         toast.success("Account approved");
         refresh();
       }
@@ -2650,10 +2671,7 @@ function StaffApprovalsAdmin() {
       const idx = registry.findIndex((d: any) => d.id === id);
       if (idx >= 0) {
         registry[idx] = { ...registry[idx], status: "rejected" };
-        storage.setItem(
-          "medicare_doctors_registry",
-          JSON.stringify(registry),
-        );
+				storage.setItem("medicare_doctors_registry", JSON.stringify(registry));
         toast.success("Account rejected");
         refresh();
       }
@@ -3041,7 +3059,6 @@ export default function LandingPage({
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [emergencyOpen, setEmergencyOpen] = useState(false);
-  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
   const [editProfileKey, setEditProfileKey] = useState<DoctorKey | null>(null);
   type ChamberForm = {
     id: string;
@@ -3132,7 +3149,11 @@ export default function LandingPage({
       setChamberSubmitted(true);
       toast.success("Chamber appointment request submitted!");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not submit your request.");
+			toast.error(
+				error instanceof Error
+					? error.message
+					: "Could not submit your request.",
+			);
     } finally {
       setChamberSubmitting(false);
     }
@@ -3164,7 +3185,11 @@ export default function LandingPage({
       setAdmitSubmitted(true);
       toast.success("Hospital admission request submitted!");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not submit your request.");
+			toast.error(
+				error instanceof Error
+					? error.message
+					: "Could not submit your request.",
+			);
     } finally {
       setAdmitSubmitting(false);
     }
@@ -3173,7 +3198,6 @@ export default function LandingPage({
   const navLinks = [
     { label: "Home", id: "home" },
     { label: "Classroom", id: "classroom" },
-    { label: "Health Tools", id: "health-tools" },
     { label: "Chamber", id: "chamber" },
     { label: "Appointments", id: "appointments" },
     { label: "CV", id: "cv" },
@@ -3206,38 +3230,86 @@ export default function LandingPage({
 
   const heroTrustBadges = [
     ...(siteConfig.aboutSection.doctorCount > 0
-      ? [{ icon: "🏥", label: `${siteConfig.aboutSection.doctorCount} Expert Doctors`, labelBn: `${siteConfig.aboutSection.doctorCount} জন বিশেষজ্ঞ চিকিৎসক` }]
+			? [
+					{
+						icon: "🏥",
+						label: `${siteConfig.aboutSection.doctorCount} Expert Doctors`,
+						labelBn: `${siteConfig.aboutSection.doctorCount} জন বিশেষজ্ঞ চিকিৎসক`,
+					},
+				]
       : []),
     ...(siteConfig.aboutSection.patientCount.trim()
-      ? [{ icon: "👥", label: `${siteConfig.aboutSection.patientCount} Patients Treated`, labelBn: `${siteConfig.aboutSection.patientCount} জন রোগীকে সেবা` }]
+			? [
+					{
+						icon: "👥",
+						label: `${siteConfig.aboutSection.patientCount} Patients Treated`,
+						labelBn: `${siteConfig.aboutSection.patientCount} জন রোগীকে সেবা`,
+					},
+				]
       : []),
     ...(siteConfig.aboutSection.yearsExperience > 0
-      ? [{ icon: "⭐", label: `${siteConfig.aboutSection.yearsExperience}+ Years Experience`, labelBn: `${siteConfig.aboutSection.yearsExperience}+ বছরের অভিজ্ঞতা` }]
+			? [
+					{
+						icon: "⭐",
+						label: `${siteConfig.aboutSection.yearsExperience}+ Years Experience`,
+						labelBn: `${siteConfig.aboutSection.yearsExperience}+ বছরের অভিজ্ঞতা`,
+					},
+				]
       : []),
     { icon: "📱", label: "English & Bangla", labelBn: "ইংরেজি ও বাংলা" },
   ];
   const aboutStats = [
     ...(siteConfig.aboutSection.patientCount.trim()
-      ? [{ value: siteConfig.aboutSection.patientCount, label: "Patients Treated", labelBn: "রোগীকে সেবা", icon: "👥" }]
+			? [
+					{
+						value: siteConfig.aboutSection.patientCount,
+						label: "Patients Treated",
+						labelBn: "রোগীকে সেবা",
+						icon: "👥",
+					},
+				]
       : []),
     ...(siteConfig.aboutSection.yearsExperience > 0
-      ? [{ value: `${siteConfig.aboutSection.yearsExperience}+`, label: "Years Experience", labelBn: "বছরের অভিজ্ঞতা", icon: "⭐" }]
+			? [
+					{
+						value: `${siteConfig.aboutSection.yearsExperience}+`,
+						label: "Years Experience",
+						labelBn: "বছরের অভিজ্ঞতা",
+						icon: "⭐",
+					},
+				]
       : []),
     ...(siteConfig.aboutSection.doctorCount > 0
-      ? [{ value: `${siteConfig.aboutSection.doctorCount}`, label: "Expert Consultants", labelBn: "বিশেষজ্ঞ চিকিৎসক", icon: "🩺" }]
+			? [
+					{
+						value: `${siteConfig.aboutSection.doctorCount}`,
+						label: "Expert Consultants",
+						labelBn: "বিশেষজ্ঞ চিকিৎসক",
+						icon: "🩺",
+					},
+				]
       : []),
-    { value: "English & Bangla", label: "Languages", labelBn: "ভাষা", icon: "🌐" },
+		{
+			value: "English & Bangla",
+			label: "Languages",
+			labelBn: "ভাষা",
+			icon: "🌐",
+		},
   ];
 
   return (
     <div className="min-h-screen bg-background">
+			<HomepageAnnouncement />
       {isSiteConfigLoading && (
         <p className="sr-only" role="status">
           Loading website content from the server.
         </p>
       )}
       {isSiteConfigError && (
-        <div className="bg-amber-50 px-4 py-2 text-center text-sm text-amber-900" role="alert">
+				<div
+					className="bg-amber-50 px-4 py-2 text-center text-sm text-amber-900"
+					role="alert"
+				>
           Website content could not be loaded
           {siteConfigError instanceof Error
             ? `: ${siteConfigError.message}`
@@ -3276,36 +3348,7 @@ export default function LandingPage({
 
           {/* Desktop nav */}
           <nav className="hidden md:flex items-center gap-1">
-            {navLinks.map((link) =>
-              link.id === "health-tools" ? (
-                <details key={link.id} className="group relative">
-                  <summary
-                    className="flex cursor-pointer list-none items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                    data-ocid="nav.health_tools.menu"
-                  >
-                    {link.label}
-                    <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden="true" />
-                  </summary>
-                  <div className="absolute right-0 top-full z-50 mt-1 min-w-48 rounded-lg border border-border bg-background p-1 shadow-lg">
-                    <a
-                      href="/MedicalCalculators"
-                      className="block rounded-md px-3 py-2 text-sm text-foreground hover:bg-accent"
-                    >
-                      Medical Calculators
-                    </a>
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.currentTarget.closest("details")?.removeAttribute("open");
-                        scrollTo(link.id);
-                      }}
-                      className="block w-full rounded-md px-3 py-2 text-left text-sm text-foreground hover:bg-accent"
-                    >
-                      Health Tools overview
-                    </button>
-                  </div>
-                </details>
-              ) : (
+						{navLinks.map((link) => (
                 <button
                   type="button"
                   key={link.id}
@@ -3315,8 +3358,7 @@ export default function LandingPage({
                 >
                   {link.label}
                 </button>
-              ),
-            )}
+						))}
           </nav>
 
           {/* Right side */}
@@ -3409,28 +3451,7 @@ export default function LandingPage({
               exit={{ opacity: 0, height: 0 }}
               className="md:hidden border-t border-border bg-background px-4 pb-3"
             >
-              {navLinks.map((link) =>
-                link.id === "health-tools" ? (
-                  <details key={link.id} className="py-1">
-                    <summary className="block cursor-pointer rounded-lg px-3 py-2.5 text-sm font-medium text-foreground hover:bg-accent">
-                      {link.label}
-                    </summary>
-                    <a
-                      href="/MedicalCalculators"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="block rounded-lg px-6 py-2.5 text-sm text-foreground hover:bg-accent"
-                    >
-                      Medical Calculators
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => scrollTo(link.id)}
-                      className="block w-full rounded-lg px-6 py-2.5 text-left text-sm text-foreground hover:bg-accent"
-                    >
-                      Health Tools overview
-                    </button>
-                  </details>
-                ) : (
+							{navLinks.map((link) => (
                   <button
                     type="button"
                     key={link.id}
@@ -3439,8 +3460,7 @@ export default function LandingPage({
                   >
                     {link.label}
                   </button>
-                ),
-              )}
+							))}
               <Button
                 variant="destructive"
                 size="sm"
@@ -3545,17 +3565,41 @@ export default function LandingPage({
             <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold text-white mb-3 leading-tight drop-shadow-lg">
               {siteConfig.heroSection.taglineEn}
             </h1>
-            {siteConfig.heroSection.taglineBn && <p className="text-white text-2xl sm:text-3xl mb-3" lang="bn" style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}>{siteConfig.heroSection.taglineBn}</p>}
+						{siteConfig.heroSection.taglineBn && (
+							<p
+								className="text-white text-2xl sm:text-3xl mb-3"
+								lang="bn"
+								style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}
+							>
+								{siteConfig.heroSection.taglineBn}
+							</p>
+						)}
             <p className="text-blue-100 text-xl sm:text-2xl font-semibold mb-2">
               {siteConfig.heroSection.subheadingEn}
             </p>
-            {siteConfig.heroSection.subheadingBn && <p className="text-blue-100 text-lg sm:text-xl mb-2" lang="bn" style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}>{siteConfig.heroSection.subheadingBn}</p>}
+						{siteConfig.heroSection.subheadingBn && (
+							<p
+								className="text-blue-100 text-lg sm:text-xl mb-2"
+								lang="bn"
+								style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}
+							>
+								{siteConfig.heroSection.subheadingBn}
+							</p>
+						)}
             {siteConfig.heroSection.heroTaglineEn && (
               <p className="text-blue-200 text-base sm:text-lg italic font-medium mb-3">
                 {siteConfig.heroSection.heroTaglineEn}
               </p>
             )}
-            {siteConfig.heroSection.heroTaglineBn && <p className="text-blue-200 text-base sm:text-lg mb-3" lang="bn" style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}>{siteConfig.heroSection.heroTaglineBn}</p>}
+						{siteConfig.heroSection.heroTaglineBn && (
+							<p
+								className="text-blue-200 text-base sm:text-lg mb-3"
+								lang="bn"
+								style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}
+							>
+								{siteConfig.heroSection.heroTaglineBn}
+							</p>
+						)}
             {siteConfig.heroSection.heroDescriptionEn ? (
               <p className="text-blue-100/90 text-sm sm:text-base max-w-2xl mx-auto mb-8">
                 {siteConfig.heroSection.heroDescriptionEn}
@@ -3563,7 +3607,15 @@ export default function LandingPage({
             ) : (
               <div className="mb-8" />
             )}
-            {siteConfig.heroSection.heroDescriptionBn && <p className="text-blue-100/90 text-sm sm:text-base max-w-2xl mx-auto mb-8" lang="bn" style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}>{siteConfig.heroSection.heroDescriptionBn}</p>}
+						{siteConfig.heroSection.heroDescriptionBn && (
+							<p
+								className="text-blue-100/90 text-sm sm:text-base max-w-2xl mx-auto mb-8"
+								lang="bn"
+								style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}
+							>
+								{siteConfig.heroSection.heroDescriptionBn}
+							</p>
+						)}
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
               <button
                 type="button"
@@ -3576,7 +3628,12 @@ export default function LandingPage({
                 data-ocid="hero.book_appointment.primary_button"
               >
                 <CalendarDays className="w-5 h-5" />
-                <span>{siteConfig.heroSection.cta1Label}<span className="block text-sm font-medium" lang="bn">{siteConfig.heroSection.cta1LabelBn}</span></span>
+								<span>
+									{siteConfig.heroSection.cta1Label}
+									<span className="block text-sm font-medium" lang="bn">
+										{siteConfig.heroSection.cta1LabelBn}
+									</span>
+								</span>
               </button>
               <button
                 type="button"
@@ -3585,12 +3642,18 @@ export default function LandingPage({
                 data-ocid="hero.emergency.button"
               >
                 <AlertTriangle className="w-5 h-5" />
-                <span>{siteConfig.heroSection.cta2Label}<span className="block text-sm font-medium" lang="bn">{siteConfig.heroSection.cta2LabelBn}</span></span>
+								<span>
+									{siteConfig.heroSection.cta2Label}
+									<span className="block text-sm font-medium" lang="bn">
+										{siteConfig.heroSection.cta2LabelBn}
+									</span>
+								</span>
               </button>
             </div>
           </motion.div>
 
-          {heroTrustBadges.length > 0 && <motion.div
+					{heroTrustBadges.length > 0 && (
+						<motion.div
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.7, delay: 0.25 }}
@@ -3606,10 +3669,13 @@ export default function LandingPage({
                 <div className="text-xs font-semibold leading-tight">
                   {badge.label}
                 </div>
-                <div className="text-xs leading-tight" lang="bn">{badge.labelBn}</div>
+									<div className="text-xs leading-tight" lang="bn">
+										{badge.labelBn}
+									</div>
               </div>
             ))}
-          </motion.div>}
+						</motion.div>
+					)}
         </div>
       </section>
 
@@ -3814,7 +3880,8 @@ export default function LandingPage({
             </button>
           )}
           <div className="max-w-6xl mx-auto">
-            {aboutStats.length > 0 && <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+						{aboutStats.length > 0 && (
+							<div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
               {aboutStats.map((stat) => (
                 <div
                   key={stat.label}
@@ -3827,12 +3894,27 @@ export default function LandingPage({
                   <div className="text-sm text-muted-foreground mt-0.5">
                     {stat.label}
                   </div>
-                  <div className="text-sm text-muted-foreground" lang="bn">{stat.labelBn}</div>
+										<div className="text-sm text-muted-foreground" lang="bn">
+											{stat.labelBn}
+										</div>
                 </div>
               ))}
-            </div>}
-            {siteConfig.aboutSection.descriptionEn && <p className="text-center text-sm text-muted-foreground mb-1 max-w-2xl mx-auto">{siteConfig.aboutSection.descriptionEn}</p>}
-            {siteConfig.aboutSection.descriptionBn && <p className="text-center text-sm text-muted-foreground mb-4 max-w-2xl mx-auto" lang="bn" style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}>{siteConfig.aboutSection.descriptionBn}</p>}
+							</div>
+						)}
+						{siteConfig.aboutSection.descriptionEn && (
+							<p className="text-center text-sm text-muted-foreground mb-1 max-w-2xl mx-auto">
+								{siteConfig.aboutSection.descriptionEn}
+							</p>
+						)}
+						{siteConfig.aboutSection.descriptionBn && (
+							<p
+								className="text-center text-sm text-muted-foreground mb-4 max-w-2xl mx-auto"
+								lang="bn"
+								style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}
+							>
+								{siteConfig.aboutSection.descriptionBn}
+							</p>
+						)}
             <div className="flex flex-wrap gap-2 justify-center mb-4">
               {siteConfig.aboutSection.affiliations.map((affil) => (
                 <span
@@ -3843,7 +3925,13 @@ export default function LandingPage({
                 </span>
               ))}
               {(siteConfig.aboutSection.affiliationsBn ?? []).map((affil) => (
-                <span key={affil} className="px-3 py-1.5 bg-white border border-blue-200 rounded-full text-xs font-medium text-blue-700 shadow-sm" lang="bn">🏥 {affil}</span>
+								<span
+									key={affil}
+									className="px-3 py-1.5 bg-white border border-blue-200 rounded-full text-xs font-medium text-blue-700 shadow-sm"
+									lang="bn"
+								>
+									🏥 {affil}
+								</span>
               ))}
             </div>
             {siteConfig.aboutSection.specialties.length > 0 && (
@@ -3856,9 +3944,17 @@ export default function LandingPage({
                     {spec}
                   </span>
                 ))}
-                {(siteConfig.aboutSection.specialtiesBn ?? []).map((specialty) => (
-                  <span key={specialty} className="px-3 py-1.5 bg-primary/10 border border-primary/20 rounded-full text-xs font-medium text-primary" lang="bn">{specialty}</span>
-                ))}
+								{(siteConfig.aboutSection.specialtiesBn ?? []).map(
+									(specialty) => (
+										<span
+											key={specialty}
+											className="px-3 py-1.5 bg-primary/10 border border-primary/20 rounded-full text-xs font-medium text-primary"
+											lang="bn"
+										>
+											{specialty}
+										</span>
+									),
+								)}
               </div>
             )}
           </div>
@@ -3866,8 +3962,6 @@ export default function LandingPage({
       )}
 
       <MedicalVideoLibrary onLoginClick={onLoginClick} />
-      <MedicalCalculators />
-
       {/* ── Classroom ──────────────────────────────────────────────── */}
       <section
         id="classroom"
@@ -4585,18 +4679,33 @@ export default function LandingPage({
             <h2 className="mb-6 font-display text-2xl font-bold text-foreground">
               {siteConfig.faqsSection.heading}
             </h2>
-            {siteConfig.faqsSection.headingBn && <p className="mb-6 text-xl" lang="bn">{siteConfig.faqsSection.headingBn}</p>}
+						{siteConfig.faqsSection.headingBn && (
+							<p className="mb-6 text-xl" lang="bn">
+								{siteConfig.faqsSection.headingBn}
+							</p>
+						)}
             <div className="divide-y divide-border border-y border-border">
               {siteConfig.faqsSection.faqs.map((faq) => (
                 <details key={faq.id} className="py-4">
                   <summary className="cursor-pointer font-medium text-foreground">
                     {faq.question}
-                    {faq.questionBn && <span className="block mt-1" lang="bn">{faq.questionBn}</span>}
+										{faq.questionBn && (
+											<span className="block mt-1" lang="bn">
+												{faq.questionBn}
+											</span>
+										)}
                   </summary>
                   <p className="mt-3 whitespace-pre-wrap text-sm text-muted-foreground">
                     {faq.answer}
                   </p>
-                  {faq.answerBn && <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground" lang="bn">{faq.answerBn}</p>}
+									{faq.answerBn && (
+										<p
+											className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground"
+											lang="bn"
+										>
+											{faq.answerBn}
+										</p>
+									)}
                 </details>
               ))}
             </div>
@@ -4620,7 +4729,15 @@ export default function LandingPage({
               </div>
               <h2 className="font-display text-2xl font-bold text-foreground mb-2">
                 Book an Appointment
-                <span className="block text-base font-medium" lang="bn" style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}>অ্যাপয়েন্টমেন্ট বুক করুন</span>
+								<span
+									className="block text-base font-medium"
+									lang="bn"
+									style={{
+										fontFamily: "'Noto Sans Bengali', Arial, sans-serif",
+									}}
+								>
+									অ্যাপয়েন্টমেন্ট বুক করুন
+								</span>
               </h2>
             </div>
             <p className="text-muted-foreground text-sm">
@@ -4646,7 +4763,12 @@ export default function LandingPage({
                   data-ocid="appointments.booking.chamber_tab"
                 >
                   <Stethoscope className="w-4 h-4" />
-                  <span>Chamber (Outpatient)<span className="block text-xs" lang="bn">চেম্বার (বহির্বিভাগ)</span></span>
+									<span>
+										Chamber (Outpatient)
+										<span className="block text-xs" lang="bn">
+											চেম্বার (বহির্বিভাগ)
+										</span>
+									</span>
                 </button>
                 <button
                   type="button"
@@ -4655,7 +4777,12 @@ export default function LandingPage({
                   data-ocid="appointments.booking.admitted_tab"
                 >
                   <Building2 className="w-4 h-4" />
-                  <span>Hospital (Admitted)<span className="block text-xs" lang="bn">হাসপাতালে ভর্তি</span></span>
+									<span>
+										Hospital (Admitted)
+										<span className="block text-xs" lang="bn">
+											হাসপাতালে ভর্তি
+										</span>
+									</span>
                 </button>
               </div>
 
@@ -4671,7 +4798,9 @@ export default function LandingPage({
                     </div>
                     <h3 className="text-lg font-bold text-foreground mb-1">
                       Chamber Appointment Submitted!
-                      <span className="block text-base" lang="bn">চেম্বার অ্যাপয়েন্টমেন্টের অনুরোধ পাঠানো হয়েছে</span>
+											<span className="block text-base" lang="bn">
+												চেম্বার অ্যাপয়েন্টমেন্টের অনুরোধ পাঠানো হয়েছে
+											</span>
                     </h3>
                     <p className="text-muted-foreground text-sm mb-4">
                       Our staff will confirm your appointment shortly.
@@ -4697,7 +4826,12 @@ export default function LandingPage({
                               <Label>
                                 Patient Name{" "}
                                 <span className="text-destructive">*</span>
-                                <span className="block text-xs font-normal" lang="bn">রোগীর নাম</span>
+															<span
+																className="block text-xs font-normal"
+																lang="bn"
+															>
+																রোগীর নাম
+															</span>
                               </Label>
                               <Input
                                 placeholder="Full name"
@@ -4713,9 +4847,13 @@ export default function LandingPage({
                             </div>
                             <div className="space-y-1.5">
                               <Label>
-                                Phone{" "}
-                                <span className="text-destructive">*</span>
-                                <span className="block text-xs font-normal" lang="bn">ফোন নম্বর</span>
+															Phone <span className="text-destructive">*</span>
+															<span
+																className="block text-xs font-normal"
+																lang="bn"
+															>
+																ফোন নম্বর
+															</span>
                               </Label>
                               <Input
                                 type="tel"
@@ -4736,7 +4874,12 @@ export default function LandingPage({
                           <div className="space-y-1.5">
                             <Label>
                               Doctor <span className="text-destructive">*</span>
-                              <span className="block text-xs font-normal" lang="bn">চিকিৎসক</span>
+															<span
+																className="block text-xs font-normal"
+																lang="bn"
+															>
+																চিকিৎসক
+															</span>
                             </Label>
                             <Select
                               value={chamberForm.doctor}
@@ -4776,7 +4919,12 @@ export default function LandingPage({
                             return (
                               <div className="space-y-1.5">
                                 <Label>Chamber</Label>
-                                <span className="block text-xs text-muted-foreground" lang="bn">চেম্বার</span>
+																<span
+																	className="block text-xs text-muted-foreground"
+																	lang="bn"
+																>
+																	চেম্বার
+																</span>
                                 <Select
                                   value={chamberForm.chamber}
                                   onValueChange={(v) =>
@@ -4816,7 +4964,12 @@ export default function LandingPage({
                             <Label>
                               Preferred Date{" "}
                               <span className="text-destructive">*</span>
-                              <span className="block text-xs font-normal" lang="bn">পছন্দের তারিখ</span>
+															<span
+																className="block text-xs font-normal"
+																lang="bn"
+															>
+																পছন্দের তারিখ
+															</span>
                             </Label>
                             <Input
                               type="date"
@@ -4834,7 +4987,15 @@ export default function LandingPage({
                         </div>
 
                         <div className="space-y-1.5">
-                          <Label>Preferred Time<span className="block text-xs font-normal" lang="bn">পছন্দের সময়</span></Label>
+													<Label>
+														Preferred Time
+														<span
+															className="block text-xs font-normal"
+															lang="bn"
+														>
+															পছন্দের সময়
+														</span>
+													</Label>
                           <Input
                             type="time"
                             value={chamberForm.time}
@@ -4849,7 +5010,15 @@ export default function LandingPage({
                         </div>
 
                         <div className="space-y-1.5">
-                          <Label>Reason for Visit<span className="block text-xs font-normal" lang="bn">সাক্ষাতের কারণ</span></Label>
+													<Label>
+														Reason for Visit
+														<span
+															className="block text-xs font-normal"
+															lang="bn"
+														>
+															সাক্ষাতের কারণ
+														</span>
+													</Label>
                           <Textarea
                             placeholder="Briefly describe your symptoms..."
                             rows={2}
@@ -4872,7 +5041,16 @@ export default function LandingPage({
                           data-ocid="appointments.chamber.submit_button"
                         >
                           <CalendarDays className="w-4 h-4 mr-2" />
-                          {chamberSubmitting ? "Submitting…" : <span>Submit Chamber Appointment<span className="block text-xs" lang="bn">চেম্বার অ্যাপয়েন্টমেন্ট পাঠান</span></span>}
+													{chamberSubmitting ? (
+														"Submitting…"
+													) : (
+														<span>
+															Submit Chamber Appointment
+															<span className="block text-xs" lang="bn">
+																চেম্বার অ্যাপয়েন্টমেন্ট পাঠান
+															</span>
+														</span>
+													)}
                         </Button>
                       </CardContent>
                     </Card>
@@ -4891,7 +5069,9 @@ export default function LandingPage({
                     </div>
                     <h3 className="text-lg font-bold text-foreground mb-1">
                       Admission Request Submitted!
-                      <span className="block text-base" lang="bn">ভর্তির অনুরোধ পাঠানো হয়েছে</span>
+											<span className="block text-base" lang="bn">
+												ভর্তির অনুরোধ পাঠানো হয়েছে
+											</span>
                     </h3>
                     <p className="text-muted-foreground text-sm mb-4">
                       Our staff will confirm your hospital admission shortly.
@@ -4917,7 +5097,12 @@ export default function LandingPage({
                               <Label>
                                 Patient Name{" "}
                                 <span className="text-destructive">*</span>
-                                <span className="block text-xs font-normal" lang="bn">রোগীর নাম</span>
+															<span
+																className="block text-xs font-normal"
+																lang="bn"
+															>
+																রোগীর নাম
+															</span>
                               </Label>
                               <Input
                                 placeholder="Full name"
@@ -4933,9 +5118,13 @@ export default function LandingPage({
                             </div>
                             <div className="space-y-1.5">
                               <Label>
-                                Phone{" "}
-                                <span className="text-destructive">*</span>
-                                <span className="block text-xs font-normal" lang="bn">ফোন নম্বর</span>
+															Phone <span className="text-destructive">*</span>
+															<span
+																className="block text-xs font-normal"
+																lang="bn"
+															>
+																ফোন নম্বর
+															</span>
                               </Label>
                               <Input
                                 type="tel"
@@ -4957,7 +5146,12 @@ export default function LandingPage({
                             <Label>
                               Admission Date{" "}
                               <span className="text-destructive">*</span>
-                              <span className="block text-xs font-normal" lang="bn">ভর্তির তারিখ</span>
+															<span
+																className="block text-xs font-normal"
+																lang="bn"
+															>
+																ভর্তির তারিখ
+															</span>
                             </Label>
                             <Input
                               type="date"
@@ -4973,7 +5167,15 @@ export default function LandingPage({
                             />
                           </div>
                           <div className="space-y-1.5">
-                            <Label>Hospital Name<span className="block text-xs font-normal" lang="bn">হাসপাতালের নাম</span></Label>
+														<Label>
+															Hospital Name
+															<span
+																className="block text-xs font-normal"
+																lang="bn"
+															>
+																হাসপাতালের নাম
+															</span>
+														</Label>
                             <Input
                               placeholder="e.g. DMCH, BSMMU"
                               value={admitForm.hospitalName}
@@ -4990,7 +5192,15 @@ export default function LandingPage({
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div className="space-y-1.5">
-                            <Label>Bed / Ward (optional)<span className="block text-xs font-normal" lang="bn">বেড / ওয়ার্ড (ঐচ্ছিক)</span></Label>
+														<Label>
+															Bed / Ward (optional)
+															<span
+																className="block text-xs font-normal"
+																lang="bn"
+															>
+																বেড / ওয়ার্ড (ঐচ্ছিক)
+															</span>
+														</Label>
                             <Input
                               placeholder="e.g. Ward 7, Bed 12"
                               value={admitForm.bedWardNumber}
@@ -5004,7 +5214,15 @@ export default function LandingPage({
                             />
                           </div>
                           <div className="space-y-1.5">
-                            <Label>Doctor<span className="block text-xs font-normal" lang="bn">চিকিৎসক</span></Label>
+														<Label>
+															Doctor
+															<span
+																className="block text-xs font-normal"
+																lang="bn"
+															>
+																চিকিৎসক
+															</span>
+														</Label>
                             <Select
                               value={admitForm.doctor}
                               onValueChange={(v) =>
@@ -5027,7 +5245,15 @@ export default function LandingPage({
                         </div>
 
                         <div className="space-y-1.5">
-                          <Label>Referring Doctor (optional)<span className="block text-xs font-normal" lang="bn">রেফারকারী চিকিৎসক (ঐচ্ছিক)</span></Label>
+													<Label>
+														Referring Doctor (optional)
+														<span
+															className="block text-xs font-normal"
+															lang="bn"
+														>
+															রেফারকারী চিকিৎসক (ঐচ্ছিক)
+														</span>
+													</Label>
                           <Input
                             placeholder="Referring doctor name"
                             value={admitForm.referringDoctor}
@@ -5042,7 +5268,15 @@ export default function LandingPage({
                         </div>
 
                         <div className="space-y-1.5">
-                          <Label>Admission Reason<span className="block text-xs font-normal" lang="bn">ভর্তির কারণ</span></Label>
+													<Label>
+														Admission Reason
+														<span
+															className="block text-xs font-normal"
+															lang="bn"
+														>
+															ভর্তির কারণ
+														</span>
+													</Label>
                           <Textarea
                             placeholder="Reason for admission / chief complaint..."
                             rows={2}
@@ -5065,7 +5299,16 @@ export default function LandingPage({
                           data-ocid="appointments.admitted.submit_button"
                         >
                           <Building2 className="w-4 h-4 mr-2" />
-                          {admitSubmitting ? "Submitting…" : <span>Submit Admission Request<span className="block text-xs" lang="bn">ভর্তির অনুরোধ পাঠান</span></span>}
+													{admitSubmitting ? (
+														"Submitting…"
+													) : (
+														<span>
+															Submit Admission Request
+															<span className="block text-xs" lang="bn">
+																ভর্তির অনুরোধ পাঠান
+															</span>
+														</span>
+													)}
                         </Button>
                       </CardContent>
                     </Card>
@@ -5163,211 +5406,15 @@ export default function LandingPage({
         />
       )}
       {/* ── Footer ──────────────────────────────────────────────────── */}
-      <footer
-        className="bg-slate-800 text-white px-4 sm:px-6 pt-12 pb-6 relative"
-        data-ocid="landing.footer.section"
-      >
-        <div className="max-w-6xl mx-auto">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 mb-8">
-            {/* Left: Clinic Info */}
-            <div>
-              <div className="flex items-center gap-2.5 mb-4">
-                <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center">
-                  <Stethoscope className="w-5 h-5 text-white" />
-                </div>
-                <span className="font-bold text-xl text-white">
-                  {siteConfig.aboutSection.clinicNameEn}
-                </span>
-              </div>
-              {siteConfig.aboutSection.clinicNameBn && <p className="text-lg text-slate-200 mb-3" lang="bn" style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}>{siteConfig.aboutSection.clinicNameBn}</p>}
-              {siteConfig.aboutSection.descriptionEn && <p className="text-slate-300 text-sm mb-1 max-w-sm">{siteConfig.aboutSection.descriptionEn}</p>}
-              {siteConfig.aboutSection.descriptionBn && <p className="text-slate-300 text-sm mb-4 max-w-sm" lang="bn" style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}>{siteConfig.aboutSection.descriptionBn}</p>}
-              <div className="space-y-2 text-sm text-slate-300">
-                {siteConfig.footerSection.addressEn && <div className="flex items-center gap-2"><MapPin className="w-4 h-4 text-blue-400 shrink-0" /><span>{siteConfig.footerSection.addressEn}</span></div>}
-                {siteConfig.footerSection.addressBn && <div className="flex items-center gap-2" lang="bn"><MapPin className="w-4 h-4 text-blue-400 shrink-0" /><span style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}>{siteConfig.footerSection.addressBn}</span></div>}
-                {siteConfig.footerSection.phone && <div className="flex items-center gap-2"><Phone className="w-4 h-4 text-blue-400 shrink-0" /><span>{siteConfig.footerSection.phone}</span></div>}
-                {siteConfig.footerSection.email && <div className="flex items-center gap-2"><Mail className="w-4 h-4 text-blue-400 shrink-0" /><span>{siteConfig.footerSection.email}</span></div>}
-                {siteConfig.footerSection.openingHours && (
-                  <div className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-blue-400 shrink-0" />
-                    <span>{siteConfig.footerSection.openingHours}</span>
-                  </div>
-                )}
-                {siteConfig.footerSection.openingHoursBn && <div className="flex items-center gap-2" lang="bn"><Clock className="w-4 h-4 text-blue-400 shrink-0" /><span style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}>{siteConfig.footerSection.openingHoursBn}</span></div>}
-              </div>
-              {siteConfig.footerSection.socialLinks.length > 0 && (
-                <div className="flex flex-wrap gap-3 mt-3">
-                  {siteConfig.footerSection.socialLinks.map((link) => (
-                    <a
-                      key={link.label}
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 text-sm text-blue-300 hover:text-blue-100 transition-colors"
-                    >
-                      <span>{link.icon}</span>
-                      {link.label}
-                    </a>
-                  ))}
-                </div>
-              )}
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    document
-                      .querySelector<HTMLButtonElement>(
-                        '[data-ocid="admin_panel.open_modal_button"]',
-                      )
-                      ?.click()
-                  }
-                  className="mt-3 bg-amber-500/80 hover:bg-amber-500 text-white rounded-lg px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 transition-all w-fit"
-                  data-ocid="footer.edit_button"
-                >
-                  <Pencil className="w-3.5 h-3.5" /> Edit Footer
-                </button>
-              )}
-              {(siteConfig.footerSection.addressEn || siteConfig.footerSection.addressBn) && <a
-                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(siteConfig.footerSection.addressEn || siteConfig.footerSection.addressBn)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 mt-4 text-sm text-blue-400 hover:text-blue-300 transition-colors"
-                data-ocid="footer.get_directions.link"
-              >
-                <MapPin className="w-4 h-4" />📍 Get Directions
-              </a>}
-            </div>
-            {/* Right: Quick Links */}
-            <div>
-              <h3 className="font-semibold text-white mb-4">Quick Links</h3>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    document
-                      .getElementById("booking-section")
-                      ?.scrollIntoView({ behavior: "smooth" })
-                  }
-                  className="text-left text-sm text-slate-300 hover:text-white transition-colors py-1 flex items-center gap-2"
-                  data-ocid="footer.book_appointment.link"
-                >
-                  <CalendarDays className="w-3.5 h-3.5 text-blue-400" />
-                  <span>Book Appointment<span className="block" lang="bn">অ্যাপয়েন্টমেন্ট নিন</span></span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEmergencyOpen(true)}
-                  className="text-left text-sm text-slate-300 hover:text-white transition-colors py-1 flex items-center gap-2"
-                  data-ocid="footer.emergency.button"
-                >
-                  <AlertTriangle className="w-3.5 h-3.5 text-red-400" />
-                  <span>Emergency WhatsApp<span className="block" lang="bn">জরুরি হোয়াটসঅ্যাপ</span></span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    document
-                      .getElementById("doctors-section")
-                      ?.scrollIntoView({ behavior: "smooth" })
-                  }
-                  className="text-left text-sm text-slate-300 hover:text-white transition-colors py-1 flex items-center gap-2"
-                  data-ocid="footer.doctors.link"
-                >
-                  <Stethoscope className="w-3.5 h-3.5 text-blue-400" />
-                  Doctor Profiles
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    document
-                      .getElementById("classrooms-section")
-                      ?.scrollIntoView({ behavior: "smooth" })
-                  }
-                  className="text-left text-sm text-slate-300 hover:text-white transition-colors py-1 flex items-center gap-2"
-                  data-ocid="footer.classrooms.link"
-                >
-                  <BookOpen className="w-3.5 h-3.5 text-blue-400" />
-                  Classrooms
-                </button>
-                <button
-                  type="button"
-                  onClick={onLoginClick}
-                  className="text-left text-sm text-slate-300 hover:text-white transition-colors py-1 flex items-center gap-2"
-                  data-ocid="footer.staff_login.button"
-                >
-                  <Stethoscope className="w-3.5 h-3.5 text-blue-400" />
-                  Staff Login / Sign Up
-                </button>
-                <button
-                  type="button"
-                  onClick={onAdminLoginClick}
-                  className="text-left text-sm text-slate-300 hover:text-white transition-colors py-1 flex items-center gap-2"
-                  data-ocid="footer.admin_login.button"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-                  Admin Login
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Bottom bar */}
-          <div className="border-t border-slate-700 pt-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <p className="text-xs text-slate-400 text-center">
-              © {new Date().getFullYear()} {siteConfig.footerSection.copyrightText}
-              {siteConfig.footerSection.copyrightTextBn && <span className="block" lang="bn">{siteConfig.footerSection.copyrightTextBn}</span>}
-            </p>
-            <button
-              type="button"
-              onClick={() => setPrivacyModalOpen(true)}
-              className="text-xs text-slate-400 hover:text-slate-200 transition-colors underline"
-              data-ocid="footer.privacy_policy.link"
-            >
-              Privacy Policy
-            </button>
-          </div>
-        </div>
-      </footer>
-
-      {/* Privacy Policy Modal */}
-      <Dialog open={privacyModalOpen} onOpenChange={setPrivacyModalOpen}>
-        <DialogContent className="max-w-md" data-ocid="privacy.dialog">
-          <DialogHeader>
-            <DialogTitle>Privacy Policy</DialogTitle>
-          </DialogHeader>
-          <div className="text-sm text-muted-foreground space-y-3">
-            <p>
-              We collect patient information solely for medical care purposes.
-              Data is stored securely and never shared with third parties
-              without consent.
-            </p>
-            <p>
-              Your personal data (name, contact information, medical history) is
-              used only to facilitate appointments, clinical records, and
-              communications from your doctor.
-            </p>
-            <p>
-              You may request access to, correction of, or deletion of your
-              personal data by contacting the clinic directly.
-            </p>
-            <p className="text-xs text-muted-foreground/70">
-              Last updated: {new Date().getFullYear()}. Dr. Arman Kabir&apos;s
-              Care, Dhaka, Bangladesh.
-            </p>
-          </div>
-          <div className="mt-4">
-            <Button
-              onClick={() => setPrivacyModalOpen(false)}
-              className="w-full"
-              data-ocid="privacy.close_button"
-            >
-              Close
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+			<HomepageFooter
+				onLoginClick={onLoginClick}
+				onAdminLoginClick={onAdminLoginClick}
+				isAdmin={isAdmin}
+				onEmergencyClick={() => setEmergencyOpen(true)}
+			/>
 
       {/* Sticky Emergency WhatsApp Button (mobile only) */}
+			<FloatingMedicalCalculator />
       <button
         type="button"
         className="md:hidden fixed bottom-4 right-4 z-50 bg-green-500 hover:bg-green-600 text-white rounded-2xl px-4 py-3 shadow-xl flex items-center gap-2 font-semibold text-sm transition-all active:scale-95"

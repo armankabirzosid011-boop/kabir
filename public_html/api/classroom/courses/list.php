@@ -9,6 +9,7 @@
 
 require_once __DIR__ . '/../../config_loader.php';
 require_once __DIR__ . '/../../helpers.php';
+require_once __DIR__ . '/../../auth/middleware.php';
 
 handleCors();
 requireMethod('GET');
@@ -17,6 +18,9 @@ requireMethod('GET');
 $category = getParam('category');
 $difficulty = getParam('difficulty');
 $status = getParam('status');
+if (!empty($status) && $status !== 'published') {
+    requirePermission('manage_homepage_content');
+}
 $search = getParam('search');
 $page = max(1, (int)getParam('page', 1));
 $limit = min(100, max(1, (int)getParam('limit', 12)));
@@ -59,6 +63,8 @@ try {
         $whereClauses[] = 'c.status = :status';
         $params[':status'] = $status;
         $countParams[':status'] = $status;
+    } else {
+        $whereClauses[] = 'c.status = "published"';
     }
     
     if (!empty($search)) {

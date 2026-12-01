@@ -2,6 +2,7 @@ import bangla from "@/i18n/bn.json";
 import english from "@/i18n/en.json";
 import { describe, expect, it } from "vitest";
 import {
+	calculateAge,
 	calculateAnionGap,
 	calculateBmi,
 	calculateBsa,
@@ -25,6 +26,30 @@ import {
 } from "./medicalCalculatorCatalog";
 
 describe("patient calculator reference examples", () => {
+	it("calculates age with calendar years, months, and days", () => {
+		expect(calculateAge("1990-10-19", "2026-12-01")).toEqual({
+			years: 36,
+			months: 1,
+			days: 12,
+		});
+		expect(calculateAge("2024-01-31", "2024-02-29")).toEqual({
+			years: 0,
+			months: 1,
+			days: 0,
+		});
+		expect(calculateAge("2000-02-29", "2025-02-28")).toEqual({
+			years: 25,
+			months: 0,
+			days: 0,
+		});
+		expect(() => calculateAge("2026-12-02", "2026-12-01")).toThrow(
+			"Date of birth cannot be in the future.",
+		);
+		expect(() => calculateAge("2026-02-29", "2026-12-01")).toThrow(
+			"Enter a valid date of birth.",
+		);
+	});
+
 	it("calculates adult BMI and the corresponding healthy-weight interval", () => {
 		expect(calculateBmi(70, 175)).toBeCloseTo(22.86, 2);
 		expect(classifyAdultBmi(22.86)).toBe("Healthy-weight range");
@@ -182,6 +207,7 @@ describe("calculator catalog and input validation", () => {
 	it("includes each requested tool and keeps Phase 3 tools unavailable", () => {
 		const ids = new Set(medicalCalculators.map((calculator) => calculator.id));
 		for (const id of [
+			"age-calculator",
 			"bmi-healthy-weight",
 			"blood-pressure",
 			"glucose-converter",

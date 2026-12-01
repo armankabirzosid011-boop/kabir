@@ -173,9 +173,14 @@ function hasPermission(array $user, string $permission): bool {
             'discharge_patient', 'view_vitals', 'verify_vitals',
             'view_beds', 'view_staff_directory', 'manage_staff_schedule',
             'complete_investigations', 'update_investigation_results',
+            'manage_announcements',
+            'manage_footer',
+            'manage_doctor_cvs',
         ],
         'admin_content' => [
             'manage_homepage_content',
+            'manage_announcements',
+            'manage_footer',
         ],
         'consultant_doctor' => [
             'view_assigned_patients', 'view_all_patients',
