@@ -29,6 +29,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import AdmitPatientDialog from "../components/AdmitPatientDialog";
 import PatientDashboardInner from "../components/PatientDashboard";
+import RecommendedVideosSection from "../components/RecommendedVideosSection";
 import PatientForm from "../components/PatientForm";
 import PrescriptionPadPreview from "../components/PrescriptionPadPreview";
 import UpgradedPrescriptionEMR from "../components/UpgradedPrescriptionEMR";
@@ -720,6 +721,7 @@ export default function PatientDashboard({
 
         {/* Inner Dashboard with all tabs */}
         <main className="flex-1 p-4 sm:p-6">
+          {currentRole === "patient" && <RecommendedVideosSection />}
           {/* Clinical restriction banner for MO / Intern / Nurse on non-admitted patients */}
           {clinicalRestricted && (
             <div

@@ -192,6 +192,53 @@ export async function upload<T = any>(
   return request<T>('POST', path, formData, undefined, {});
 }
 
+export async function uploadWithProgress<T = any>(
+  path: string,
+  formData: FormData,
+  onProgress: (progress: number) => void,
+  csrfRetryCount = 0,
+): Promise<T> {
+  const token = await prepareCsrfToken();
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE}${path}`);
+    xhr.withCredentials = true;
+    xhr.timeout = DEFAULT_TIMEOUT_MS;
+    xhr.setRequestHeader('X-CSRF-Token', token);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+    xhr.onerror = () => reject(new ApiError('Network error. Please check your connection.', 0));
+    xhr.ontimeout = () => reject(new ApiError('Request timed out. Please try again.', 408));
+    xhr.onload = () => {
+      let json: ApiResponse<T>;
+      try {
+        json = JSON.parse(xhr.responseText) as ApiResponse<T>;
+      } catch {
+        reject(new ApiError(`Unexpected response (HTTP ${xhr.status})`, xhr.status));
+        return;
+      }
+      if (xhr.status < 200 || xhr.status >= 300 || !json.success) {
+        if (xhr.status === 403 && json.message === CSRF_FAILURE_MESSAGE && csrfRetryCount === 0) {
+          csrfToken = null;
+          csrfTokenRequest = null;
+          void prepareCsrfToken()
+            .then(() => uploadWithProgress(path, formData, onProgress, 1))
+            .then(resolve, reject);
+          return;
+        }
+        reject(new ApiError(json.message || 'Request failed', xhr.status, json.errors));
+        return;
+      }
+      onProgress(100);
+      resolve(json.data);
+    };
+    xhr.send(formData);
+  });
+}
+
 export async function prepareCsrfToken(): Promise<string> {
   if (csrfToken) return csrfToken;
   if (!csrfTokenRequest) {
