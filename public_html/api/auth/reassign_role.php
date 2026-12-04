@@ -16,7 +16,8 @@ require_once __DIR__ . '/middleware.php';
 handleCors();
 requireMethod('POST');
 
-$user = requireAdmin();
+$user = requirePermission('staff.assign_role');
+requireCsrfToken();
 
 $input = getJsonInput();
 $missing = validateRequired($input, ['user_id', 'role']);
@@ -28,7 +29,7 @@ $targetUserId = (int)$input['user_id'];
 $newRole = trim($input['role']);
 
 $allowedRoles = [
-    'admin', 'consultant_doctor', 'medical_officer', 'intern_doctor',
+    'consultant_doctor', 'medical_officer', 'intern_doctor',
     'nurse', 'staff', 'reception', 'doctor',
     'assistant_registrar', 'registrar',
     'assistant_professor', 'associate_professor', 'professor'

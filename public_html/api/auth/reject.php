@@ -1,72 +1,29 @@
 <?php
-/**
- * Reject Pending Registration API
- * 
- * POST /api/auth/reject.php
- * Headers: Authorization: Bearer <admin-token>
- * Body: { "user_id": 123 }
- * 
- * Only admins can reject pending registrations.
- */
-
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/middleware.php';
 
 handleCors();
 requireMethod('POST');
-
-$user = requireAdmin();
-
+$admin = requirePermission('manage_users');
+requireCsrfToken();
 $input = getJsonInput();
-$missing = validateRequired($input, ['user_id']);
-if ($missing) {
-    errorResponse('Missing required fields', 400, ['missing_fields' => $missing]);
-}
+$missing = validateRequired($input,['user_id']);
+if ($missing) errorResponse('Missing required fields',400,['missing_fields'=>$missing]);
+$targetUserId=(int)$input['user_id'];
+$reason=trim((string)($input['reason']??''));
 
-$targetUserId = (int)$input['user_id'];
-
-try {
-    $db = Database::getInstance();
-    
-    // Find the pending user
-    $stmt = $db->prepare('SELECT id, email, full_name, role, registration_status FROM users WHERE id = :id LIMIT 1');
-    $stmt->execute([':id' => $targetUserId]);
-    $targetUser = $stmt->fetch();
-    
-    if (!$targetUser) {
-        errorResponse('User not found', 404);
-    }
-    
-    if ($targetUser['registration_status'] !== 'pending') {
-        errorResponse('User is not in pending status. Current status: ' . $targetUser['registration_status'], 400);
-    }
-    
-    // Reject the user
-    $stmt = $db->prepare('UPDATE users SET 
-        registration_status = "rejected",
-        approved_by = :approved_by,
-        approved_at = NOW()
-    WHERE id = :id');
-    $stmt->execute([
-        ':approved_by' => $user['id'],
-        ':id' => $targetUserId,
-    ]);
-    
-    // Log audit
-    logAudit($user['id'], null, 'update', 'user', $targetUserId,
-        ['registration_status' => $targetUser['registration_status']],
-        ['registration_status' => 'rejected', 'rejected_by' => $user['id']]
-    );
-    
-    successResponse([
-        'user_id' => $targetUserId,
-        'email' => $targetUser['email'],
-        'full_name' => $targetUser['full_name'],
-        'status' => 'rejected',
-    ], 'Account rejected');
-    
-} catch (\Exception $e) {
-    error_log('Rejection error: ' . $e->getMessage());
-    errorResponse('Failed to reject account', 500);
-}
+try{
+$db=Database::getInstance();ensureUsersSchema($db);$db->beginTransaction();
+$find=$db->prepare('SELECT id,email,full_name,role,registration_status FROM users WHERE id=:id FOR UPDATE');
+$find->execute([':id'=>$targetUserId]);$target=$find->fetch();
+if(!$target)errorResponse('User not found',404);
+if($target['registration_status']!== 'pending')errorResponse('User is not pending approval. Current status: '.$target['registration_status'],409);
+$update=$db->prepare("UPDATE users SET registration_status='rejected',is_active=0,approved_by=:admin_id,approved_at=NOW(),rejection_reason=:reason,updated_at=NOW() WHERE id=:id");
+$update->execute([':admin_id'=>(int)$admin['id'],':reason'=>$reason!==''?$reason:null,':id'=>$targetUserId]);
+if($update->rowCount()<1)errorResponse('Rejection did not persist.',500);
+$db->prepare('DELETE FROM user_sessions WHERE user_id=:id')->execute([':id'=>$targetUserId]);
+logAudit((int)$admin['id'],null,'reject','user',$targetUserId,['registration_status'=>$target['registration_status']],['registration_status'=>'rejected','reason'=>$reason]);
+$db->commit();
+successResponse(['user_id'=>$targetUserId,'status'=>'rejected'],'Account rejected');
+}catch(Throwable$e){if(isset($db)&&$db->inTransaction())$db->rollBack();error_log('Rejection error: '.$e->getMessage());errorResponse('Failed to reject account',500);}

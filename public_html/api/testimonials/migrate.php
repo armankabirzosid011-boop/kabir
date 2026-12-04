@@ -28,6 +28,8 @@ $db->exec(
         consent_method VARCHAR(100) NULL,
         internal_notes TEXT NULL,
         rejection_reason TEXT NULL,
+        approved_by BIGINT UNSIGNED NULL,
+        approved_at DATETIME NULL,
         is_published TINYINT(1) NOT NULL DEFAULT 0,
         published_at DATETIME NULL,
         published_by BIGINT UNSIGNED NULL,
@@ -72,9 +74,9 @@ try {
     $insert = $db->prepare(
         "INSERT IGNORE INTO testimonials
             (legacy_id, patient_name, display_name, is_anonymous, testimonial_text, testimonial_text_bn,
-             rating, testimonial_date, status, consent_status, is_published, published_at)
+             rating, testimonial_date, status, consent_status, is_published)
          VALUES (:legacy_id, :patient_name, :display_name, :is_anonymous, :text, :text_bn,
-             :rating, :date, 'published', 'granted', 1, NOW())"
+             :rating, :date, 'draft', 'pending', 0)"
     );
     foreach (is_array($legacy) ? $legacy : [] as $index => $item) {
         if (!is_array($item)) continue;

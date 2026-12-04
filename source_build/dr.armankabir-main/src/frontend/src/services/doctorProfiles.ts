@@ -1,0 +1,46 @@
+import { get, post } from "@/lib/apiClient";
+
+export interface DoctorProfile {
+  id?: number;
+  slug: string;
+  doctor_key?: string;
+  name: string;
+  name_bn?: string;
+  designation?: string;
+  designation_bn?: string;
+  specialty?: string;
+  specialty_bn?: string;
+  short_qualifications?: string;
+  short_qualifications_bn?: string;
+  short_bio?: string;
+  short_bio_bn?: string;
+  full_bio?: string;
+  full_bio_bn?: string;
+  photograph_url?: string;
+  years_experience?: number;
+  workplace?: string;
+  workplace_bn?: string;
+  chamber_name?: string;
+  chamber_address?: string;
+  chamber_address_bn?: string;
+  appointment_instructions?: string;
+  appointment_instructions_bn?: string;
+  public_contact?: string;
+  presentation_level?: "basic"|"complete"|"featured";
+  status?: "draft"|"pending"|"published"|"unpublished"|"archived"|"trashed";
+  homepage_visible?: boolean|number;
+  is_featured?: boolean|number;
+  display_order?: number;
+  cv?: { id:number; pdf_path:string } | null;
+}
+
+export const doctorProfileService = {
+  publicList: () => get<{ doctors: DoctorProfile[] }>("/doctor-profiles/public-list.php"),
+  publicDetail: (slug: string) => get<{ doctor: DoctorProfile }>("/doctor-profiles/public-detail.php", { slug }),
+  adminList: () => get<{ doctors: DoctorProfile[] }>("/doctor-profiles/admin-list.php"),
+  save: (profile: Partial<DoctorProfile>) => post<{ id:number; slug:string }>("/doctor-profiles/save.php", profile),
+  status: (id: number, action: "publish"|"unpublish"|"archive"|"restore"|"trash") =>
+    post("/doctor-profiles/status.php", { id, action }),
+  migrate: (profiles?: Partial<DoctorProfile>[] ) =>
+    post<{ migrated: Record<string,string> }>("/doctor-profiles/migrate.php", { profiles }),
+};

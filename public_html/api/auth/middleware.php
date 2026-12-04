@@ -31,6 +31,7 @@ sendSecurityHeaders();
 function getAuthUser(): ?array {
     $token = getBearerToken();
     if (!$token) return null;
+    $tokenHash = hash('sha256', $token);
     
     try {
         $db = Database::getInstance();
@@ -40,12 +41,12 @@ function getAuthUser(): ?array {
             SELECT u.*, s.token, s.expires_at, \'user\' AS session_type
             FROM user_sessions s 
             JOIN users u ON s.user_id = u.id 
-            WHERE s.token = :token 
+            WHERE (s.token = :token OR s.token_hash = :token_hash)
               AND s.expires_at > NOW() 
               AND u.is_active = 1
             LIMIT 1
         ');
-        $stmt->execute([':token' => $token]);
+        $stmt->execute([':token' => $token, ':token_hash' => $tokenHash]);
         $user = $stmt->fetch();
         
         if ($user) {
@@ -63,12 +64,12 @@ function getAuthUser(): ?array {
             FROM patient_sessions s 
             JOIN patient_login pl ON s.patient_login_id = pl.id
             JOIN patients p ON pl.patient_id = p.id
-            WHERE s.token = :token 
+            WHERE (s.token = :token OR s.token_hash = :token_hash)
               AND s.expires_at > NOW() 
               AND pl.status = \'approved\'
             LIMIT 1
         ');
-        $stmt->execute([':token' => $token]);
+        $stmt->execute([':token' => $token, ':token_hash' => $tokenHash]);
         $patient = $stmt->fetch();
         
         if ($patient) {
@@ -85,12 +86,12 @@ function getAuthUser(): ?array {
             SELECT a.*, s.token, s.expires_at, \'admin_content\' AS session_type
             FROM admin_sessions s 
             JOIN admin_accounts a ON s.admin_id = a.id 
-            WHERE s.token = :token 
+            WHERE (s.token = :token OR s.token_hash = :token_hash)
               AND s.expires_at > NOW() 
               AND a.is_active = 1
             LIMIT 1
         ');
-        $stmt->execute([':token' => $token]);
+        $stmt->execute([':token' => $token, ':token_hash' => $tokenHash]);
         $admin = $stmt->fetch();
         
         if ($admin) {
@@ -158,6 +159,36 @@ function hasPermission(array $user, string $permission): bool {
         return false;
     }
 
+    try {
+        $db = Database::getInstance();
+        $accountType = ($user['session_type'] ?? '') === 'admin_content' ? 'admin_account' : 'user';
+        $accountId = (int) ($user['id'] ?? 0);
+        $permissionStmt = $db->prepare(
+            'SELECT id FROM admin_permissions WHERE key_name=:key_name AND is_active=1'
+        );
+        $permissionStmt->execute([':key_name'=>$permission]);
+        $permissionId=(int)$permissionStmt->fetchColumn();
+        if ($permissionId > 0) {
+            $override=$db->prepare(
+                'SELECT effect FROM admin_permission_overrides
+                 WHERE account_type=:account_type AND account_id=:account_id AND permission_id=:permission_id'
+            );
+            $override->execute([':account_type'=>$accountType,':account_id'=>$accountId,':permission_id'=>$permissionId]);
+            $effect=$override->fetchColumn();
+            if ($effect === 'deny') return false;
+            if ($effect === 'allow') return true;
+            $role=$db->prepare(
+                'SELECT COUNT(*) FROM admin_account_roles ar
+                 JOIN admin_role_permissions rp ON rp.role_id=ar.role_id
+                 WHERE ar.account_type=:account_type AND ar.account_id=:account_id AND rp.permission_id=:permission_id'
+            );
+            $role->execute([':account_type'=>$accountType,':account_id'=>$accountId,':permission_id'=>$permissionId]);
+            if ((int)$role->fetchColumn()>0) return true;
+        }
+    } catch (Throwable $e) {
+        // Central tables may not be migrated yet; keep existing compatibility permissions.
+    }
+
     // Role-based permissions
     $permissions = [
         'admin' => [
@@ -176,6 +207,15 @@ function hasPermission(array $user, string $permission): bool {
             'manage_announcements',
             'manage_footer',
             'manage_doctor_cvs',
+            'view_doctor_profiles',
+            'create_doctor_profiles',
+            'edit_doctor_profiles',
+            'publish_doctor_profiles',
+            'manage_doctor_cvs',
+            'manage_doctor_profile_media',
+            'archive_doctor_profiles',
+            'delete_doctor_profiles',
+            'manage_doctor_featured_order',
             'view_testimonials',
             'create_testimonials',
             'edit_testimonials',
@@ -184,11 +224,15 @@ function hasPermission(array $user, string $permission): bool {
             'archive_testimonials',
             'delete_testimonials',
             'permanently_delete_testimonials',
+            'staff.view','staff.view_all','staff.create','staff.update','staff.approve','staff.reject',
+            'staff.suspend','staff.deactivate','staff.delete','staff.assign_role','staff.manage_permissions',
         ],
         'admin_content' => [
             'manage_homepage_content',
             'manage_announcements',
             'manage_footer',
+            'view_doctor_profiles',
+            'edit_doctor_profiles',
             'view_testimonials',
             'create_testimonials',
             'edit_testimonials',
@@ -463,15 +507,17 @@ function createSession(int $userId): string {
     
     // Generate secure token (no refresh_token - using rotation via re-auth instead)
     $token = bin2hex(random_bytes(64));
+    $tokenHash = hash('sha256', $token);
     $expiresAt = date('Y-m-d H:i:s', time() + SESSION_LIFETIME);
     
     $stmt = $db->prepare('
-        INSERT INTO user_sessions (user_id, token, ip_address, user_agent, expires_at)
-        VALUES (:user_id, :token, :ip_address, :user_agent, :expires_at)
+        INSERT INTO user_sessions (user_id, token, token_hash, ip_address, user_agent, expires_at)
+        VALUES (:user_id, :token, :token_hash, :ip_address, :user_agent, :expires_at)
     ');
     $stmt->execute([
         ':user_id' => $userId,
-        ':token' => $token,
+        ':token' => $tokenHash,
+        ':token_hash' => $tokenHash,
         ':ip_address' => $_SERVER['REMOTE_ADDR'] ?? null,
         ':user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? null,
         ':expires_at' => $expiresAt,
@@ -487,15 +533,17 @@ function createAdminSession(int $adminId): string {
     $db = Database::getInstance();
     
     $token = bin2hex(random_bytes(64));
+    $tokenHash = hash('sha256', $token);
     $expiresAt = date('Y-m-d H:i:s', time() + SESSION_LIFETIME);
     
     $stmt = $db->prepare('
-        INSERT INTO admin_sessions (admin_id, token, ip_address, user_agent, expires_at)
-        VALUES (:admin_id, :token, :ip_address, :user_agent, :expires_at)
+        INSERT INTO admin_sessions (admin_id, token, token_hash, ip_address, user_agent, expires_at)
+        VALUES (:admin_id, :token, :token_hash, :ip_address, :user_agent, :expires_at)
     ');
     $stmt->execute([
         ':admin_id' => $adminId,
-        ':token' => $token,
+        ':token' => $tokenHash,
+        ':token_hash' => $tokenHash,
         ':ip_address' => $_SERVER['REMOTE_ADDR'] ?? null,
         ':user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? null,
         ':expires_at' => $expiresAt,
@@ -512,7 +560,7 @@ function destroySession(string $token): void {
     
     // Try to delete from all session tables
     $stmt = $db->prepare('DELETE FROM user_sessions WHERE token = :token');
-    $stmt->execute([':token' => $token]);
+    $stmt->execute([':token' => $token, ':token_hash' => $tokenHash]);
     
     $stmt = $db->prepare('DELETE FROM patient_sessions WHERE token = :token');
     $stmt->execute([':token' => $token]);

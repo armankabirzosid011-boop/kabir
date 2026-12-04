@@ -14,6 +14,7 @@ $permissionMap = [
     'publish' => 'publish_testimonials',
     'reject' => 'review_testimonials',
     'unpublish' => 'publish_testimonials',
+    'withdraw_consent' => 'edit_testimonials',
     'archive' => 'archive_testimonials',
     'trash' => 'delete_testimonials',
 ];
@@ -33,9 +34,16 @@ try {
     $rejectionReason = $old['rejection_reason'];
     $publishedAt = $old['published_at'];
     $publishedBy = $old['published_by'];
+    $approvedBy = $old['approved_by'] ?? null;
+    $approvedAt = $old['approved_at'] ?? null;
 
     if ($action === 'submit_review') $status = 'pending';
-    if ($action === 'approve') $status = 'pending';
+    if ($action === 'approve') {
+        $status = 'pending';
+        if ($old['consent_status'] !== 'granted') errorResponse('Consent must be granted before approval.', 409);
+        $approvedBy = (int) $admin['id'];
+        $approvedAt = date('Y-m-d H:i:s');
+    }
     if ($action === 'publish') {
         if ($old['consent_status'] !== 'granted') errorResponse('Consent must be granted before publication.', 409);
         $status = 'published';
@@ -64,16 +72,24 @@ try {
         $isPublished = 0;
         $stmt = $db->prepare('UPDATE testimonials SET status=:status,is_published=0,deleted_at=NOW(),updated_by=:user_id WHERE id=:id');
         $stmt->execute([':status' => $status, ':user_id' => (int) $admin['id'], ':id' => $id]);
+    } elseif ($action === 'withdraw_consent') {
+        $stmt = $db->prepare(
+            'UPDATE testimonials SET consent_status=\'withdrawn\', is_published=0, status=CASE WHEN status=\'published\' THEN \'draft\' ELSE status END, updated_by=:user_id WHERE id=:id'
+        );
+        $stmt->execute([':user_id' => (int) $admin['id'], ':id' => $id]);
+        $status = $old['status'] === 'published' ? 'draft' : $old['status'];
     } else {
         $stmt = $db->prepare(
             'UPDATE testimonials SET status=:status,is_published=:is_published,archived_at=:archived_at,
              published_at=:published_at,published_by=:published_by,rejection_reason=:rejection_reason,updated_by=:user_id
+             ,approved_by=:approved_by,approved_at=:approved_at
              WHERE id=:id'
         );
         $stmt->execute([
             ':status' => $status, ':is_published' => $isPublished,
             ':archived_at' => $archivedAt, ':published_at' => $publishedAt,
             ':published_by' => $publishedBy, ':rejection_reason' => $rejectionReason,
+            ':approved_by' => $approvedBy, ':approved_at' => $approvedAt,
             ':user_id' => (int) $admin['id'], ':id' => $id,
         ]);
     }

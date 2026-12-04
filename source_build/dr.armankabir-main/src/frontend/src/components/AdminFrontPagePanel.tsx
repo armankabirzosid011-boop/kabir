@@ -20,6 +20,8 @@ import type {
 } from "@/services/landing";
 import type { SiteConfigSaveStatus } from "@/hooks/useSiteConfig";
 import { authService } from "@/services/auth";
+import HeroPresentation from "@/components/HeroPresentation";
+import { post } from "@/lib/apiClient";
 import {
   Megaphone,
   MinusCircle,
@@ -53,128 +55,41 @@ function HeroTab({
   resetSection,
 }: Pick<Props, "config" | "updateHero" | "resetSection">) {
   const h = config.heroSection;
+  const [previewMode, setPreviewMode] = useState<"desktop"|"mobile">("desktop");
+  const [language, setLanguage] = useState<"en"|"bn">("en");
+  const [publishing, setPublishing] = useState(false);
+  const publishHero = async () => {
+    setPublishing(true);
+    try {
+      await post("/frontpage/hero.php?action=publish", { hero: h });
+      toast.success("Hero published.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not publish Hero.");
+    } finally {
+      setPublishing(false);
+    }
+  };
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-muted-foreground">
-          Hero section text and CTAs
-        </p>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="gap-1 text-xs"
-          onClick={() => {
-            resetSection("heroSection");
-            toast.success("Hero reset to default.");
-          }}
-          data-ocid="admin_panel.hero.reset_button"
-        >
-          <RotateCcw className="w-3 h-3" /> Reset
-        </Button>
-      </div>
-      <div className="space-y-1.5">
-        <Label className="text-xs">Tagline (English)</Label>
-        <Textarea
-          rows={2}
-          value={h.taglineEn}
-          onChange={(e) => updateHero({ taglineEn: e.target.value })}
-          data-ocid="admin_panel.hero.tagline_en.textarea"
-        />
-      </div>
-      <div className="space-y-1.5">
-        <Label className="text-xs">Tagline (Bangla)</Label>
-        <Textarea
-          rows={2}
-          value={h.taglineBn}
-          onChange={(e) => updateHero({ taglineBn: e.target.value })}
-          style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}
-          data-ocid="admin_panel.hero.tagline_bn.textarea"
-        />
-      </div>
-      <div className="space-y-1.5">
-        <Label className="text-xs">Subheading (English)</Label>
-        <Input
-          value={h.subheadingEn}
-          onChange={(e) => updateHero({ subheadingEn: e.target.value })}
-          data-ocid="admin_panel.hero.subheading_en.input"
-        />
-      </div>
-      <div className="space-y-1.5">
-        <Label className="text-xs">Subheading (Bangla)</Label>
-        <Input
-          value={h.subheadingBn}
-          onChange={(e) => updateHero({ subheadingBn: e.target.value })}
-          style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}
-          data-ocid="admin_panel.hero.subheading_bn.input"
-        />
-      </div>
-      <div className="space-y-1.5">
-        <Label className="text-xs">Supporting line (English)</Label>
-        <Input
-          value={h.heroTaglineEn ?? ""}
-          onChange={(e) => updateHero({ heroTaglineEn: e.target.value })}
-        />
-      </div>
-      <div className="space-y-1.5">
-        <Label className="text-xs">Supporting line (Bangla)</Label>
-        <Input
-          value={h.heroTaglineBn ?? ""}
-          onChange={(e) => updateHero({ heroTaglineBn: e.target.value })}
-          style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}
-        />
-      </div>
-      <div className="space-y-1.5">
-        <Label className="text-xs">Description (English)</Label>
-        <Textarea
-          rows={2}
-          value={h.heroDescriptionEn ?? ""}
-          onChange={(e) => updateHero({ heroDescriptionEn: e.target.value })}
-        />
-      </div>
-      <div className="space-y-1.5">
-        <Label className="text-xs">Description (Bangla)</Label>
-        <Textarea
-          rows={2}
-          value={h.heroDescriptionBn ?? ""}
-          onChange={(e) => updateHero({ heroDescriptionBn: e.target.value })}
-          style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}
-        />
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <Label className="text-xs">CTA 1 Label</Label>
-          <Input
-            value={h.cta1Label}
-            onChange={(e) => updateHero({ cta1Label: e.target.value })}
-            data-ocid="admin_panel.hero.cta1.input"
-          />
+    <div className="grid gap-5 lg:grid-cols-[390px_minmax(0,1fr)]">
+      <div className="max-h-[70vh] space-y-5 overflow-y-auto pr-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => void publishHero()} disabled={publishing}>{publishing ? "Publishing…" : "Publish"}</Button>
+          <Button size="sm" variant="outline" onClick={() => void post("/frontpage/hero.php?action=save_draft", { hero: h }).then(() => toast.success("Hero draft saved")).catch((error) => toast.error(error instanceof Error ? error.message : "Could not save draft"))}>Save Draft</Button>
+          <Button size="sm" variant="outline" onClick={() => void post("/frontpage/hero.php?action=unpublish", {}).then(() => toast.success("Hero unpublished")).catch((error) => toast.error(error instanceof Error ? error.message : "Could not unpublish"))}>Unpublish</Button>
+          <Button size="sm" variant="ghost" onClick={() => { if (window.confirm("Reset Hero to default?")) { resetSection("heroSection"); void post("/frontpage/hero.php?action=reset", {}).then(() => toast.success("Hero reset")).catch(() => toast.error("Reset failed")); } }}><RotateCcw className="mr-1 size-3" />Reset</Button>
         </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">CTA 2 Label</Label>
-          <Input
-            value={h.cta2Label}
-            onChange={(e) => updateHero({ cta2Label: e.target.value })}
-            data-ocid="admin_panel.hero.cta2.input"
-          />
-        </div>
+        <div className="space-y-1.5"><Label>Headline (English)</Label><Textarea rows={2} value={h.taglineEn} onChange={(e)=>updateHero({taglineEn:e.target.value})} /></div>
+        <div className="space-y-1.5"><Label>Headline (Bangla)</Label><Textarea rows={2} lang="bn" value={h.taglineBn} onChange={(e)=>updateHero({taglineBn:e.target.value})} /></div>
+        <div className="grid grid-cols-2 gap-3"><div><Label>English subheading</Label><Input value={h.subheadingEn} onChange={(e)=>updateHero({subheadingEn:e.target.value})}/></div><div><Label>Bangla subheading</Label><Input lang="bn" value={h.subheadingBn} onChange={(e)=>updateHero({subheadingBn:e.target.value})}/></div></div>
+        <div className="grid grid-cols-2 gap-3"><div><Label>Supporting text</Label><Input value={h.heroTaglineEn ?? ""} onChange={(e)=>updateHero({heroTaglineEn:e.target.value})}/></div><div><Label>Bangla supporting text</Label><Input lang="bn" value={h.heroTaglineBn ?? ""} onChange={(e)=>updateHero({heroTaglineBn:e.target.value})}/></div></div>
+        <div className="grid grid-cols-2 gap-3"><div><Label>Description</Label><Textarea rows={3} value={h.heroDescriptionEn ?? ""} onChange={(e)=>updateHero({heroDescriptionEn:e.target.value})}/></div><div><Label>Bangla description</Label><Textarea rows={3} lang="bn" value={h.heroDescriptionBn ?? ""} onChange={(e)=>updateHero({heroDescriptionBn:e.target.value})}/></div></div>
+        <div className="space-y-2"><Label>Background</Label><div className="grid grid-cols-2 gap-3"><label className="text-xs">Primary<Input type="color" value={h.primaryColor || "#1d4ed8"} onChange={(e)=>updateHero({primaryColor:e.target.value})}/></label><label className="text-xs">Secondary<Input type="color" value={h.secondaryColor || "#0d9488"} onChange={(e)=>updateHero({secondaryColor:e.target.value})}/></label></div><select className="h-10 w-full rounded-md border px-3 text-sm" value={h.gradientDirection || "diagonal"} onChange={(e)=>updateHero({gradientDirection:e.target.value as HeroSection["gradientDirection"]})}><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option><option value="diagonal">Diagonal</option></select></div>
+        <div className="grid grid-cols-2 gap-3"><div><Label>CTA 1</Label><Input value={h.cta1Label} onChange={(e)=>updateHero({cta1Label:e.target.value})}/><Input className="mt-2" lang="bn" value={h.cta1LabelBn} onChange={(e)=>updateHero({cta1LabelBn:e.target.value})}/></div><div><Label>CTA 2</Label><Input value={h.cta2Label} onChange={(e)=>updateHero({cta2Label:e.target.value})}/><Input className="mt-2" lang="bn" value={h.cta2LabelBn} onChange={(e)=>updateHero({cta2LabelBn:e.target.value})}/></div></div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={h.trustBadgesVisible !== false} onChange={(e)=>updateHero({trustBadgesVisible:e.target.checked})}/>Show trust badges</label>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <Label className="text-xs">CTA 1 Label (Bangla)</Label>
-          <Input
-            value={h.cta1LabelBn}
-            onChange={(e) => updateHero({ cta1LabelBn: e.target.value })}
-            style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">CTA 2 Label (Bangla)</Label>
-          <Input
-            value={h.cta2LabelBn}
-            onChange={(e) => updateHero({ cta2LabelBn: e.target.value })}
-            style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}
-          />
-        </div>
+      <div className="min-w-0 rounded-xl border bg-muted/30 p-3">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold">Live preview</p><div className="flex gap-2"><Button size="sm" variant={previewMode==="desktop"?"default":"outline"} onClick={()=>setPreviewMode("desktop")}>Desktop</Button><Button size="sm" variant={previewMode==="mobile"?"default":"outline"} onClick={()=>setPreviewMode("mobile")}>Mobile</Button><Button size="sm" variant={language==="en"?"default":"outline"} onClick={()=>setLanguage(language==="en"?"bn":"en")}>{language==="en"?"Bangla":"English"}</Button></div></div>
+        <div className={previewMode==="mobile"?"mx-auto max-w-[390px] overflow-hidden rounded-xl border shadow-lg":"w-full overflow-hidden rounded-xl border shadow-lg"}><HeroPresentation hero={h} preview language={language} /></div>
       </div>
     </div>
   );

@@ -17,6 +17,7 @@ import HomepageFooter from "@/components/HomepageFooter";
 import MedicalVideoLibrary from "@/components/MedicalVideoLibrary";
 import PrescriptionPDFManager from "@/components/PrescriptionPDFManager";
 import TestimonialsSection from "@/components/TestimonialsSection";
+import HeroPresentation from "@/components/HeroPresentation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -52,6 +53,7 @@ import { useSiteConfig } from "@/hooks/useSiteConfig";
 import { get } from "@/lib/apiClient";
 import { storage } from "@/lib/storageAdapter";
 import { appointmentService } from "@/services/appointments";
+import { doctorProfileService, type DoctorProfile } from "@/services/doctorProfiles";
 import {
   AlertTriangle,
   Award,
@@ -3059,6 +3061,7 @@ export default function LandingPage({
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [emergencyOpen, setEmergencyOpen] = useState(false);
+  const [publishedDoctors, setPublishedDoctors] = useState<DoctorProfile[]>([]);
   const [editProfileKey, setEditProfileKey] = useState<DoctorKey | null>(null);
   type ChamberForm = {
     id: string;
@@ -3194,6 +3197,14 @@ export default function LandingPage({
       setAdmitSubmitting(false);
     }
   };
+
+  useEffect(() => {
+    let active = true;
+    doctorProfileService.publicList()
+      .then((result) => { if (active) setPublishedDoctors(result.doctors); })
+      .catch(() => { if (active) setPublishedDoctors([]); });
+    return () => { active = false; };
+  }, []);
 
   const navLinks = [
     { label: "Home", id: "home" },
@@ -3528,7 +3539,12 @@ export default function LandingPage({
       <section
         className="relative overflow-hidden"
         style={{
-          background: "linear-gradient(135deg, #1d4ed8 0%, #0d9488 100%)",
+          display: siteConfig.heroSection.published === false ? "none" : undefined,
+          background: siteConfig.heroSection.backgroundType === "image"
+            ? `${siteConfig.heroSection.backgroundImage ? `url("${siteConfig.heroSection.backgroundImage}")` : ""}, ${siteConfig.heroSection.fallbackColor || "#1d4ed8"}`
+            : `linear-gradient(${siteConfig.heroSection.gradientDirection === "horizontal" ? "90deg" : siteConfig.heroSection.gradientDirection === "vertical" ? "180deg" : "135deg"}, ${siteConfig.heroSection.primaryColor || "#1d4ed8"} 0%, ${siteConfig.heroSection.secondaryColor || "#0d9488"} 100%)`,
+          backgroundSize: siteConfig.heroSection.imageSize || "cover",
+          backgroundPosition: siteConfig.heroSection.imagePosition || "center",
         }}
         data-ocid="landing.hero.section"
       >
@@ -3620,9 +3636,9 @@ export default function LandingPage({
               <button
                 type="button"
                 onClick={() =>
-                  document
-                    .getElementById("booking-section")
-                    ?.scrollIntoView({ behavior: "smooth" })
+                  {
+                    window.location.href = "/Appointments";
+                  }
                 }
                 className="inline-flex items-center justify-center gap-2 bg-white text-blue-700 font-bold px-8 py-3.5 rounded-xl text-lg shadow-lg hover:shadow-xl hover:bg-blue-50 transition-all"
                 data-ocid="hero.book_appointment.primary_button"
@@ -3706,8 +3722,28 @@ export default function LandingPage({
 
           {/* Doctor Profile Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {(["arman", "samia"] as const).map((key, idx) => {
-              const doc = allDocs[key];
+            {(publishedDoctors.length > 0
+              ? publishedDoctors.map((profile) => ({
+                key: profile.doctor_key || profile.slug,
+                profile,
+                doc: {
+                  ...allDocs[(profile.doctor_key === "samia" ? "samia" : "arman") as "arman" | "samia"],
+                  name: profile.name,
+                  degree: profile.short_qualifications || profile.designation || "",
+                  specialization: profile.specialty || "",
+                  hospital: profile.workplace || "",
+                  phone: profile.public_contact || "",
+                  email: "",
+                  photo: profile.photograph_url || null,
+                  slug: profile.slug,
+                },
+              }))
+              : (["arman", "samia"] as const).map((key) => ({
+                key,
+                profile: null,
+                doc: { ...allDocs[key], slug: key === "samia" ? "dr-samia-shikder" : "dr-arman-kabir" },
+              }))
+            ).map(({ key, profile, doc }, idx) => {
               const initials = doc.name
                 .split(" ")
                 .slice(1, 3)
@@ -3792,9 +3828,7 @@ export default function LandingPage({
                         <button
                           type="button"
                           onClick={() =>
-                            document
-                              .getElementById("booking-section")
-                              ?.scrollIntoView({ behavior: "smooth" })
+                            window.location.href = `/Appointments?doctor=${encodeURIComponent(String(key))}`
                           }
                           className={`flex-1 text-center py-2 rounded-lg text-sm font-semibold ${accentColor} transition-opacity hover:opacity-90`}
                         >
@@ -3802,10 +3836,10 @@ export default function LandingPage({
                         </button>
                         <button
                           type="button"
-                          onClick={() => scrollTo("cv")}
+                          onClick={() => { window.location.href = `/doctors/${encodeURIComponent(doc.slug || String(key))}`; }}
                           className="flex-1 text-center py-2 rounded-lg text-sm font-semibold border border-border hover:bg-accent transition-colors"
                         >
-                          View CV
+                          More About Doctor
                         </button>
                         {isAdmin && (
                           <>

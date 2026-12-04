@@ -105,6 +105,7 @@ try {
                     phone = :phone,
                     bmdc_registration = :bmdc_registration,
                     registration_status = "pending",
+                    is_active = 0,
                     approved_by = NULL,
                     approved_at = NULL,
                     updated_at = NOW()
@@ -147,7 +148,7 @@ try {
     // Insert new user with pending status
     $stmt = $db->prepare('
         INSERT INTO users (email, password_hash, full_name, name_bn, designation, degree, hospital_name, role, specialization, phone, bmdc_registration, is_active, registration_status, email_verified_at)
-        VALUES (:email, :password_hash, :full_name, :name_bn, :designation, :degree, :hospital_name, :role, :specialization, :phone, :bmdc_registration, 1, "pending", NULL)
+        VALUES (:email, :password_hash, :full_name, :name_bn, :designation, :degree, :hospital_name, :role, :specialization, :phone, :bmdc_registration, 0, "pending", NULL)
     ');
     $stmt->execute([
         ':email' => $email,

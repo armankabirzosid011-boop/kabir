@@ -56,7 +56,20 @@ function StarRating({
   );
 }
 
-const emptyForm = { patientName: "", patientNameBn: "", quote: "", quoteBn: "", rating: 5, date: "" };
+const emptyForm = {
+  patientName: "",
+  patientNameBn: "",
+  displayName: "",
+  isAnonymous: false,
+  quote: "",
+  quoteBn: "",
+  rating: 5,
+  date: "",
+  consentStatus: "not_requested",
+  consentMethod: "",
+  consentAt: "",
+  internalNotes: "",
+};
 
 export default function TestimonialsSection({
   isAdmin,
@@ -79,14 +92,19 @@ export default function TestimonialsSection({
   const [databaseTestimonials, setDatabaseTestimonials] = useState<AdminTestimonial[]>([]);
   const [databaseLoading, setDatabaseLoading] = useState(false);
   const [databaseError, setDatabaseError] = useState("");
+  const [summary, setSummary] = useState<Record<string, number>>({});
+  const [statusTab, setStatusTab] = useState("");
+  const [search, setSearch] = useState("");
+  const [testimonialSaving, setTestimonialSaving] = useState(false);
 
   const loadTestimonials = useCallback(async () => {
     setDatabaseLoading(true);
     setDatabaseError("");
     try {
       if (isAdmin) {
-        const result = await testimonialService.adminList();
+        const result = await testimonialService.adminList(1, statusTab, search);
         setDatabaseTestimonials(result.items);
+        setSummary(await testimonialService.summary());
       } else {
         const publicTestimonials = await testimonialService.publicList();
         setDatabaseTestimonials(publicTestimonials as AdminTestimonial[]);
@@ -96,7 +114,7 @@ export default function TestimonialsSection({
     } finally {
       setDatabaseLoading(false);
     }
-  }, [isAdmin]);
+  }, [isAdmin, statusTab, search]);
 
   useEffect(() => {
     void loadTestimonials();
@@ -125,14 +143,21 @@ export default function TestimonialsSection({
   };
 
   const openEdit = (t: Testimonial) => {
+    const adminTestimonial = t as AdminTestimonial;
     setEditId(t.id);
     setForm({
       patientName: t.patientName,
       patientNameBn: t.patientNameBn ?? "",
+      displayName: t.patientName,
+      isAnonymous: false,
       quote: t.quote,
       quoteBn: t.quoteBn ?? "",
       rating: t.rating,
       date: t.date || "",
+      consentStatus: adminTestimonial.consentStatus ?? "not_requested",
+      consentMethod: "",
+      consentAt: "",
+      internalNotes: "",
     });
     setDialogOpen(true);
   };
@@ -142,12 +167,19 @@ export default function TestimonialsSection({
       toast.error("Name and quote are required.");
       return;
     }
+    setTestimonialSaving(true);
     if (editId) {
       try {
         await testimonialService.update({
           id: Number(editId),
           patientName: form.patientName,
           patientNameBn: form.patientNameBn,
+          display_name: form.displayName,
+          is_anonymous: form.isAnonymous,
+          consent_status: form.consentStatus,
+          consent_method: form.consentMethod,
+          consent_at: form.consentAt,
+          internal_notes: form.internalNotes,
           quote: form.quote,
           quoteBn: form.quoteBn,
           rating: form.rating,
@@ -162,18 +194,25 @@ export default function TestimonialsSection({
             : "Could not update testimonial.",
         );
         return;
+      } finally {
+        setTestimonialSaving(false);
       }
     } else {
       try {
         await testimonialService.create({
           patientName: form.patientName,
           patientNameBn: form.patientNameBn,
+          display_name: form.displayName,
+          is_anonymous: form.isAnonymous,
+          consent_status: form.consentStatus,
+          consent_method: form.consentMethod,
+          consent_at: form.consentAt,
+          internal_notes: form.internalNotes,
           quote: form.quote,
           quoteBn: form.quoteBn,
           rating: form.rating,
           date: form.date,
           status: "draft",
-          consent_status: "not_requested",
         });
         await loadTestimonials();
         toast.success("Testimonial added.");
@@ -184,6 +223,8 @@ export default function TestimonialsSection({
             : "Could not add testimonial.",
         );
         return;
+      } finally {
+        setTestimonialSaving(false);
       }
     }
     setDialogOpen(false);
@@ -270,7 +311,7 @@ export default function TestimonialsSection({
                   <Button
                     size="sm"
                     onClick={saveHeading}
-                    disabled={isSaving}
+                    disabled={isSaving || testimonialSaving}
                     data-ocid="testimonials.heading.save_button"
                   >
                     Save
@@ -327,6 +368,28 @@ export default function TestimonialsSection({
           </p>
         </motion.div>
 
+        {isAdmin && (
+          <div className="mb-5 space-y-3">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+              {[
+                ["All", "total", ""],
+                ["Pending", "pending", "pending"],
+                ["Published", "published", "published"],
+                ["Draft", "draft", "draft"],
+                ["Rejected", "rejected", "rejected"],
+                ["Archived", "archived", "archived"],
+                ["Trash", "trashed", "trashed"],
+              ].map(([label, key, status]) => (
+                <button key={label} type="button" onClick={() => setStatusTab(status)} className={`rounded-lg border p-3 text-left ${statusTab === status ? "border-primary bg-primary/5" : ""}`}>
+                  <span className="block text-xs text-muted-foreground">{label}</span>
+                  <span className="text-lg font-bold">{summary[key] ?? 0}</span>
+                </button>
+              ))}
+            </div>
+            <Input value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search testimonials" placeholder="Search name or feedback" />
+          </div>
+        )}
+
         {/* Cards */}
         {databaseTestimonials.length === 0 ? (
           <div
@@ -380,11 +443,29 @@ export default function TestimonialsSection({
                       </div>
                       {isAdmin && (
                         <div className="flex gap-1">
+                          {t.status === "draft" && (
+                            <button type="button" onClick={() => void testimonialService.status(Number(t.id), "submit_review").then(loadTestimonials).catch((e) => toast.error(e instanceof Error ? e.message : "Could not submit."))} className="px-2 py-1 rounded text-xs border" aria-label="Submit testimonial for review">Submit</button>
+                          )}
+                          {t.status === "pending" && (
+                            <>
+                              <button type="button" onClick={() => void testimonialService.status(Number(t.id), "approve").then(loadTestimonials).catch((e) => toast.error(e instanceof Error ? e.message : "Could not approve."))} className="px-2 py-1 rounded text-xs border" aria-label="Approve testimonial">Approve</button>
+                              <button type="button" onClick={() => { const reason = window.prompt("Rejection reason"); if (reason) void testimonialService.status(Number(t.id), "reject", reason).then(loadTestimonials).catch((e) => toast.error(e instanceof Error ? e.message : "Could not reject.")); }} className="px-2 py-1 rounded text-xs border" aria-label="Reject testimonial">Reject</button>
+                            </>
+                          )}
                           {t.status !== "published" && (
                             <button type="button" onClick={() => void testimonialService.status(Number(t.id), "publish").then(loadTestimonials).catch((e) => toast.error(e instanceof Error ? e.message : "Could not publish."))} className="px-2 py-1 rounded text-xs border" aria-label="Publish testimonial">Publish</button>
                           )}
                           {t.status === "published" && (
                             <button type="button" onClick={() => void testimonialService.status(Number(t.id), "unpublish").then(loadTestimonials).catch((e) => toast.error(e instanceof Error ? e.message : "Could not unpublish."))} className="px-2 py-1 rounded text-xs border" aria-label="Unpublish testimonial">Unpublish</button>
+                          )}
+                          {t.status === "published" && (
+                            <button type="button" onClick={() => void testimonialService.status(Number(t.id), "archive").then(loadTestimonials).catch((e) => toast.error(e instanceof Error ? e.message : "Could not archive."))} className="px-2 py-1 rounded text-xs border" aria-label="Archive testimonial">Archive</button>
+                          )}
+                          {t.status === "trashed" && (
+                            <>
+                              <button type="button" onClick={() => void testimonialService.restore(Number(t.id)).then(loadTestimonials).catch((e) => toast.error(e instanceof Error ? e.message : "Could not restore."))} className="px-2 py-1 rounded text-xs border" aria-label="Restore testimonial">Restore</button>
+                              <button type="button" onClick={() => { if (window.confirm("Permanently delete this testimonial? This cannot be undone.")) void testimonialService.permanentDelete(Number(t.id)).then(loadTestimonials).catch((e) => toast.error(e instanceof Error ? e.message : "Could not permanently delete.")); }} className="px-2 py-1 rounded text-xs border border-destructive text-destructive" aria-label="Permanently delete testimonial">Delete permanently</button>
+                            </>
                           )}
                           <button
                             type="button"
@@ -449,6 +530,18 @@ export default function TestimonialsSection({
                 style={{ fontFamily: "'Noto Sans Bengali', Arial, sans-serif" }}
               />
             </div>
+            {isAdmin && (
+              <>
+                <div className="space-y-1.5">
+                  <Label htmlFor="t-display-name">Public display name</Label>
+                  <Input id="t-display-name" value={form.displayName} onChange={(event) => setForm((f) => ({ ...f, displayName: event.target.value }))} />
+                </div>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={form.isAnonymous} onChange={(event) => setForm((f) => ({ ...f, isAnonymous: event.target.checked }))} />
+                  Display as "Verified Patient"
+                </label>
+              </>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="t-quote">Quote *</Label>
               <Textarea
@@ -492,6 +585,33 @@ export default function TestimonialsSection({
                 data-ocid="testimonials.date.input"
               />
             </div>
+            {isAdmin && (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="t-consent">Consent status</Label>
+                    <select id="t-consent" value={form.consentStatus} onChange={(event) => setForm((f) => ({ ...f, consentStatus: event.target.value }))} className="h-10 w-full rounded-md border bg-background px-3 text-sm">
+                      <option value="not_requested">Not requested</option>
+                      <option value="pending">Pending</option>
+                      <option value="granted">Granted</option>
+                      <option value="withdrawn">Withdrawn</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="t-consent-method">Consent method</Label>
+                    <Input id="t-consent-method" value={form.consentMethod} onChange={(event) => setForm((f) => ({ ...f, consentMethod: event.target.value }))} placeholder="In person, signed form, phone" />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="t-consent-at">Consent date</Label>
+                  <Input id="t-consent-at" type="datetime-local" value={form.consentAt} onChange={(event) => setForm((f) => ({ ...f, consentAt: event.target.value }))} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="t-notes">Internal notes</Label>
+                  <Textarea id="t-notes" value={form.internalNotes} onChange={(event) => setForm((f) => ({ ...f, internalNotes: event.target.value }))} rows={2} />
+                </div>
+              </>
+            )}
             <div className="flex gap-3 pt-1">
               <Button
                 variant="outline"

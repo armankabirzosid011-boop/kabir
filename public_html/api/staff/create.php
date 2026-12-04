@@ -12,7 +12,7 @@ require_once __DIR__ . '/../auth/middleware.php';
 handleCors();
 requireMethod('POST');
 
-$user = requireAuth();
+$user = requirePermission('staff.create');
 $input = getJsonInput();
 
 // Validate required fields
@@ -38,6 +38,9 @@ $allowedRoles = ['admin', 'consultant_doctor', 'medical_officer', 'intern_doctor
                  'assistant_registrar', 'registrar',
                  'assistant_professor', 'associate_professor', 'professor'];
 $role = $input['role'];
+if ($role === 'admin') {
+    errorResponse('Creating administrator accounts through staff management is prohibited.',403);
+}
 if (!in_array($role, $allowedRoles)) {
     errorResponse('Invalid role. Allowed: ' . implode(', ', $allowedRoles), 400);
 }
@@ -60,9 +63,10 @@ try {
     
     $passwordHash = password_hash($input['password'], PASSWORD_DEFAULT);
     
+    ensureUsersSchema($db);
     $stmt = $db->prepare('
-        INSERT INTO users (email, password_hash, full_name, name_bn, role, specialization, phone, bmdc_registration, is_active)
-        VALUES (:email, :password_hash, :full_name, :name_bn, :role, :specialization, :phone, :bmdc_registration, 1)
+        INSERT INTO users (email, password_hash, full_name, name_bn, role, specialization, phone, bmdc_registration, is_active, registration_status)
+        VALUES (:email, :password_hash, :full_name, :name_bn, :role, :specialization, :phone, :bmdc_registration, 0, "pending")
     ');
     
     $stmt->execute([

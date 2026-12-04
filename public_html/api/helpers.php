@@ -308,9 +308,10 @@ function ensureUsersSchema(PDO $db): array
         'designation'          => 'VARCHAR(10) DEFAULT NULL',
         'degree'               => 'VARCHAR(255) DEFAULT NULL',
         'hospital_name'        => 'VARCHAR(255) DEFAULT NULL',
-        'registration_status'  => "ENUM('approved','pending','rejected') NOT NULL DEFAULT 'approved'",
+        'registration_status'  => "ENUM('approved','pending','rejected','suspended','deactivated') NOT NULL DEFAULT 'approved'",
         'approved_by'          => 'BIGINT UNSIGNED DEFAULT NULL',
         'approved_at'          => 'TIMESTAMP NULL DEFAULT NULL',
+        'rejection_reason'     => 'VARCHAR(1000) DEFAULT NULL',
     ];
 
     $result = ['ok' => true, 'added' => [], 'missing' => [], 'error' => null];
@@ -365,6 +366,13 @@ function staffRoles(): array {
     ];
 }
 
+function doctorRoles(): array {
+    return [
+        'doctor','consultant_doctor','medical_officer','intern_doctor',
+        'assistant_professor','associate_professor','professor',
+    ];
+}
+
 // ─── Input Validation ──────────────────────────────────────────────────────
 
 function validateRequired(array $data, array $fields): ?array {
@@ -396,8 +404,8 @@ function sanitizePhone(string $phone): string {
 // ─── Password Validation ───────────────────────────────────────────────────
 
 function validatePasswordStrength(string $password): ?string {
-    if (strlen($password) < 8) {
-        return 'Password must be at least 8 characters long';
+    if (strlen($password) < 12) {
+        return 'Password must be at least 12 characters long';
     }
     if (!preg_match('/[A-Z]/', $password)) {
         return 'Password must contain at least one uppercase letter';

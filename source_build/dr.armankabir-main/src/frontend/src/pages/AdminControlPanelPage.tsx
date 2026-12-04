@@ -63,6 +63,7 @@ const sectionTitles: Record<AdminSection, string> = {
 	footer: "Footer Management",
 	classroom: "Classroom Management",
 	cv: "CV Management",
+	doctorProfiles: "Doctor Profile Management",
 	staff: "Staff Authentication & Management",
 	uploads: "File Upload Management",
 	history: "Patient History Sheet Management",
@@ -70,6 +71,7 @@ const sectionTitles: Record<AdminSection, string> = {
 	roles: "Roles & Permissions",
 	audit: "Audit Logs",
 	settings: "System Settings",
+	administration: "Administration",
 };
 
 export function AdminSectionPage({

@@ -21,7 +21,15 @@ try {
     $updates = [];
     $params = [':id' => $user['id']];
     
-    $fields = ['full_name' => 'fullName', 'name_bn' => 'nameBn', 'specialization' => 'specialization', 'phone' => 'phone'];
+    $fields = [
+        'full_name' => 'fullName',
+        'name_bn' => 'nameBn',
+        'designation' => 'designation',
+        'degree' => 'degree',
+        'hospital_name' => 'hospitalName',
+        'specialization' => 'specialization',
+        'phone' => 'phone',
+    ];
     foreach ($fields as $dbField => $inputKey) {
         if (isset($input[$inputKey])) {
             $value = $inputKey === 'phone' ? sanitizePhone($input[$inputKey]) : sanitizeString($input[$inputKey]);

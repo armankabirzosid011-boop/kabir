@@ -21,6 +21,12 @@ if (($user['session_type'] ?? 'user') !== 'user' || $user['role'] === 'student')
     errorResponse('Staff session required.', 403);
 }
 
+if (($user['registration_status'] ?? 'approved') !== 'approved' || (int)($user['is_active'] ?? 0) !== 1) {
+    $token = getBearerToken();
+    if ($token) destroySession($token);
+    errorResponse('Account is no longer approved or active.',403);
+}
+
 // Remove sensitive data
 unset($user['password_hash']);
 unset($user['token']);

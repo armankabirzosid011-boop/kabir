@@ -12,13 +12,13 @@ require_once __DIR__ . '/../auth/middleware.php';
 handleCors();
 requireMethod('GET');
 
-$user = requireAuth();
+$user = requirePermission('staff.view_all');
 $pagination = getPaginationParams();
 
 try {
     $db = Database::getInstance();
     
-    $where = ['is_active = 1'];
+    $where = ["is_active = 1", "registration_status = 'approved'"];
     $params = [];
     
     $role = getParam('role', '');

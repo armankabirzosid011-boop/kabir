@@ -87,8 +87,8 @@ export const authService = {
   },
 
   /** Sign in with email and password */
-  async signIn(email: string, password: string): Promise<{ user: DoctorAccount }> {
-    const result = await post<{ user: DoctorAccount }>('/auth/login.php', { email, password });
+  async signIn(email: string, password: string, portal: "doctor"|"staff"|"all"="all"): Promise<{ user: DoctorAccount }> {
+    const result = await post<{ user: DoctorAccount }>('/auth/login.php', { email, password, portal });
     return { user: normalizeDoctor(result.user) };
   },
 
@@ -174,8 +174,24 @@ export const authService = {
     designation?: string;
     degree?: string;
     hospital_name?: string;
+    bmdc_registration?: string;
   }): Promise<{ status: string; message: string }> {
     return post<{ status: string; message: string }>('/auth/register.php', data);
+  },
+
+  async updateProfile(data: Partial<DoctorAccount>): Promise<DoctorAccount> {
+    const result = await post<Record<string,unknown>>('/auth/update_profile.php', {
+      fullName: data.full_name ?? data.name,
+      nameBn: data.name_bn,
+      designation: data.role ? undefined : undefined,
+      degree: undefined,
+      hospitalName: undefined,
+      specialization: data.specialization,
+      phone: data.phone,
+      photoUrl: data.photo_url,
+      signatureUrl: data.signature_url,
+    });
+    return normalizeDoctor(result as unknown as DoctorAccount);
   },
 
   /** Sign out (server-side session clear) */
@@ -193,12 +209,8 @@ export const authService = {
 
   /** Get pending staff accounts for admin approval */
   async getPendingAccounts(): Promise<DoctorAccount[]> {
-    try {
-      const result = await get<{ users: DoctorAccount[] }>('/auth/pending.php');
-      return (result.users ?? []).map(normalizeDoctor);
-    } catch {
-      return [];
-    }
+    const result = await get<{ users: DoctorAccount[] }>('/auth/pending.php');
+    return (result.users ?? []).map(normalizeDoctor);
   },
 
   /** Approve a staff account */
@@ -233,12 +245,8 @@ export const authService = {
 
   /** Get pending patient accounts */
   async getPendingPatients(): Promise<PatientAccount[]> {
-    try {
-      const result = await get<{ patients: PatientAccount[] }>('/auth/patients/pending.php');
-      return (result.patients ?? []).map(normalizePatient);
-    } catch {
-      return [];
-    }
+    const result = await get<{ patients: PatientAccount[] }>('/auth/patients/pending.php');
+    return (result.patients ?? []).map(normalizePatient);
   },
 
   /** Approve a patient account */

@@ -72,6 +72,8 @@ type AppRoute =
 	| "/Admin/Footer"
 	| "/Admin/Classroom"
 	| "/Admin/CV"
+	| "/Admin/Administration"
+	| "/Admin/DoctorProfiles"
 	| "/Admin/Staff"
 	| "/Admin/Uploads"
 	| "/Admin/History"
@@ -415,6 +417,12 @@ const ADMIN_NAVIGATION: AdminNavigationItem[] = [
 		icon: FileText,
 	},
 	{
+		section: "doctorProfiles",
+		title: "Doctor Profiles",
+		to: "/Admin/DoctorProfiles",
+		icon: Stethoscope,
+	},
+	{
 		section: "staff",
 		title: "Staff Authentication & Management",
 		to: "/Admin/Staff",
@@ -443,6 +451,12 @@ const ADMIN_NAVIGATION: AdminNavigationItem[] = [
 		title: "Roles & Permissions",
 		to: "/Admin/Roles",
 		icon: LockKeyhole,
+	},
+	{
+		section: "administration",
+		title: "Administrators",
+		to: "/Admin/Administration",
+		icon: ShieldCheck,
 	},
 	{
 		section: "audit",

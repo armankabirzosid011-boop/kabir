@@ -12,7 +12,7 @@ require_once __DIR__ . '/../auth/middleware.php';
 handleCors();
 requireMethod('POST');
 
-$user = requireAuth();
+$user = requirePermission('staff.update');
 $input = getJsonInput();
 
 $id = (int)($input['id'] ?? 0);
@@ -65,6 +65,9 @@ try {
                          'assistant_registrar', 'registrar',
                          'assistant_professor', 'associate_professor', 'professor'];
         $newRole = $input['role'];
+        if (!hasPermission($user, 'staff.assign_role')) {
+            errorResponse('You do not have permission to assign staff roles.',403);
+        }
         if (!in_array($newRole, $allowedRoles)) {
             errorResponse('Invalid role', 400);
         }

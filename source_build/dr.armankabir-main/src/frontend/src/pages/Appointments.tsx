@@ -784,6 +784,12 @@ function ChamberAppointmentsTab() {
   };
   const [form, setForm] = useState(emptyForm);
 
+  useEffect(() => {
+    const doctor = new URLSearchParams(window.location.search).get("doctor");
+    if (doctor === "arman") setForm((current) => ({ ...current, doctor: "Dr. Arman Kabir" }));
+    if (doctor === "samia") setForm((current) => ({ ...current, doctor: "Dr. Samia Shikder" }));
+  }, []);
+
   const persist = (data: AppointmentEntry[]) => {
     setAppointments(data);
     saveAppointments(data);

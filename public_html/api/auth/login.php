@@ -30,6 +30,7 @@ if ($missing) {
 
 $email = sanitizeEmail($input['email']);
 $password = $input['password'];
+$portal = trim((string) ($input['portal'] ?? 'all'));
 
 if (empty($email)) {
     errorResponse('Invalid email address', 400);
@@ -54,9 +55,16 @@ try {
         errorResponse('Invalid email or password', 401);
     }
 
-    if (!$user['is_active']) {
-        logAudit($user['id'], null, 'failed_login', 'user', $user['id'], null, ['reason' => 'account_deactivated']);
-        errorResponse('Account is deactivated. Contact administrator.', 403);
+    if (!in_array($portal, ['doctor','staff','all'], true)) {
+        errorResponse('Invalid login portal.',422);
+    }
+    if ($portal === 'doctor' && !in_array($user['role'], doctorRoles(), true)) {
+        logAudit($user['id'],null,'failed_login','user',$user['id'],null,['reason'=>'wrong_login_portal','requested_portal'=>'doctor']);
+        errorResponse('Invalid email or password.',401);
+    }
+    if ($portal === 'staff' && in_array($user['role'], doctorRoles(), true)) {
+        logAudit($user['id'],null,'failed_login','user',$user['id'],null,['reason'=>'wrong_login_portal','requested_portal'=>'staff']);
+        errorResponse('Invalid email or password.',401);
     }
 
     if ($user['registration_status'] === 'pending') {
@@ -67,6 +75,14 @@ try {
     if ($user['registration_status'] === 'rejected') {
         logAudit($user['id'], null, 'failed_login', 'user', $user['id'], null, ['reason' => 'account_rejected']);
         errorResponse('Your account has been rejected. Please contact the admin or re-register.', 403);
+    }
+    if ($user['registration_status'] === 'suspended') {
+        logAudit($user['id'], null, 'failed_login', 'user', $user['id'], null, ['reason'=>'account_suspended']);
+        errorResponse('Your account is suspended. Please contact the administrator.',403);
+    }
+    if ($user['registration_status'] === 'deactivated' || !$user['is_active']) {
+        logAudit($user['id'], null, 'failed_login', 'user', $user['id'], null, ['reason'=>'account_deactivated']);
+        errorResponse('Your account is deactivated. Please contact the administrator.',403);
     }
 
     if ($user['role'] === 'student') {

@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS testimonials (
   consent_method VARCHAR(100) NULL,
   internal_notes TEXT NULL,
   rejection_reason TEXT NULL,
+  approved_by BIGINT UNSIGNED NULL,
+  approved_at DATETIME NULL,
   is_published TINYINT(1) NOT NULL DEFAULT 0,
   published_at DATETIME NULL,
   published_by BIGINT UNSIGNED NULL,

@@ -13,7 +13,7 @@ require_once __DIR__ . '/../auth/middleware.php';
 handleCors();
 requireMethod('POST');
 
-$user = requireAuth();
+$user = requirePermission('staff.deactivate');
 $input = getJsonInput();
 
 $id = (int)($input['id'] ?? null);
@@ -33,8 +33,10 @@ try {
     }
     
     // Soft delete: deactivate user
-    $stmt = $db->prepare('UPDATE users SET is_active = 0, updated_at = NOW() WHERE id = :id');
+    if ($existing['role'] === 'admin') errorResponse('Administrator accounts must not be deleted or deactivated through staff management.',403);
+    $stmt = $db->prepare("UPDATE users SET is_active=0, registration_status='deactivated', updated_at=NOW() WHERE id=:id");
     $stmt->execute([':id' => $id]);
+    $db->prepare('DELETE FROM user_sessions WHERE user_id=:id')->execute([':id'=>$id]);
     
     logAudit($user['id'], null, 'delete', 'user', $id, $existing, null);
     

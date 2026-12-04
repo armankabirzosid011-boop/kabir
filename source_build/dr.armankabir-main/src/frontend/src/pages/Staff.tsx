@@ -1,5 +1,6 @@
 import { get, post } from "../lib/apiClient";
 import { staffService } from "../services/staff";
+import { authService } from "../services/auth";
 import { prescriptionService } from "../services/prescriptions";
 import { appointmentService } from "../services/appointments";
 import { paymentService } from "../services/payments";
@@ -354,8 +355,18 @@ export default function Staff() {
   );
 
   const refresh = useCallback(async () => {
-    const reg = loadRegistry() as (DoctorAccount & { photo?: string })[];
-    setStaff(reg);
+    try {
+      const [approved, pending] = await Promise.all([
+        staffService.getAll({ limit: 100 }),
+        authService.getPendingAccounts(),
+      ]);
+      setStaff([
+        ...approved.map((item) => ({ ...item, status: "approved" })),
+        ...pending.map((item) => ({ ...item, status: "pending" })),
+      ] as (DoctorAccount & { photo?: string })[]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not load staff records.");
+    }
     setShifts(await loadShifts());
     setAttendance(await loadAttendance());
     setLeaveRequests(await loadLeaveRequests());
@@ -368,52 +379,36 @@ export default function Staff() {
   }, [refresh]);
 
   // ── Registration actions ────────────────────────────────────────────────────
-  const approveStaff = (acc: DoctorAccount) => {
+  const approveStaff = async (acc: DoctorAccount) => {
     const role = approvalRoles[acc.id] ?? acc.role ?? "doctor";
-    const reg = loadRegistry();
-    const idx = reg.findIndex((d) => d.id === acc.id);
-    if (idx >= 0) {
-      reg[idx] = { ...reg[idx], status: "approved", role };
-      saveRegistry(reg);
-      refresh();
-      toast.success(
-        `${acc.name} approved as ${STAFF_ROLE_LABELS[role as keyof typeof STAFF_ROLE_LABELS] ?? role}`,
-      );
+    try {
+      await authService.approveAccount(Number(acc.id), role);
+      await refresh();
+      toast.success(`${acc.name} approved as ${STAFF_ROLE_LABELS[role as keyof typeof STAFF_ROLE_LABELS] ?? role}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not approve account.");
     }
   };
 
-  const rejectStaff = (id: string) => {
-    const reg = loadRegistry();
-    const idx = reg.findIndex((d) => d.id === id);
-    if (idx >= 0) {
-      reg[idx] = { ...reg[idx], status: "rejected" };
-      saveRegistry(reg);
-      refresh();
+  const rejectStaff = async (id: string) => {
+    try {
+      await authService.rejectAccount(Number(id));
+      await refresh();
       toast.success("Account rejected");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not reject account.");
     }
   };
 
-  const reassignRole = (id: string) => {
+  const reassignRole = async (id: string) => {
     const role = reassignRoles[id];
     if (!role) return;
-    const reg = loadRegistry();
-    const idx = reg.findIndex((d) => d.id === id);
-    if (idx >= 0) {
-      const oldRole = reg[idx].role;
-      reg[idx] = { ...reg[idx], role };
-      saveRegistry(reg);
-      refresh();
-      // Audit trail for role change
-      appendAuditLog({
-        timestamp: new Date().toISOString(),
-        userRole: currentDoctor?.role ?? "admin",
-        userName: currentDoctor?.name ?? "Admin",
-        action: `STAFF_ROLE_CHANGED: ${reg[idx].name} — ${oldRole} → ${role}`,
-        target: `staff:${id}`,
-      });
-      toast.success(
-        `Role updated to ${STAFF_ROLE_LABELS[role as keyof typeof STAFF_ROLE_LABELS] ?? role}`,
-      );
+    try {
+      await authService.reassignRole(Number(id), role);
+      await refresh();
+      toast.success(`Role updated to ${STAFF_ROLE_LABELS[role as keyof typeof STAFF_ROLE_LABELS] ?? role}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not reassign role.");
     }
   };
 

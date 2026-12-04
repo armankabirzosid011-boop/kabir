@@ -71,8 +71,10 @@ interface EmailAuthContextValue {
     designation?: string;
     degree?: string;
     hospital_name?: string;
+    bmdc_registration?: string;
+    bmdc_registration?: string;
   }) => Promise<void>;
-  signIn: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, password: string, portal?: "doctor"|"staff"|"all") => Promise<void>;
   signOut: () => Promise<void>;
   updateProfile: (data: Partial<DoctorAccount>) => Promise<void>;
   getPendingAccounts: () => Promise<DoctorAccount[]>;
@@ -156,11 +158,9 @@ export function EmailAuthProvider({ children }: { children: React.ReactNode }) {
           designation: data.designation,
           degree: data.degree,
           hospital_name: data.hospital_name,
+          bmdc_registration: data.bmdc_registration,
         });
-        throw new Error(
-          result.message ||
-            "Account created! Please wait for admin approval before logging in.",
-        );
+        setAuthError(null);
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : "Sign up failed.";
         setAuthError(msg);
@@ -172,11 +172,11 @@ export function EmailAuthProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  const signIn = useCallback(async (email: string, password: string) => {
+  const signIn = useCallback(async (email: string, password: string, portal: "doctor"|"staff"|"all"="all") => {
     setIsLoggingIn(true);
     setAuthError(null);
     try {
-      const result = await authService.signIn(email, password);
+      const result = await authService.signIn(email, password, portal);
       setCurrentPatient(null);
       setCurrentDoctor(result.user);
     } catch (e: unknown) {
@@ -199,8 +199,9 @@ export function EmailAuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const updateProfile = useCallback(
-    async (_data: Partial<DoctorAccount>) => {
-      // Profile update handled by PHP backend
+    async (data: Partial<DoctorAccount>) => {
+      const updated = await authService.updateProfile(data);
+      setCurrentDoctor(updated);
     },
     [],
   );

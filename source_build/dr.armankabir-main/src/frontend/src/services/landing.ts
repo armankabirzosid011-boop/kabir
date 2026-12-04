@@ -77,6 +77,20 @@ export interface HeroSection {
   cta1LabelBn: string;
   cta2Label: string;
   cta2LabelBn: string;
+  backgroundType?: "gradient"|"image"|"image_gradient";
+  primaryColor?: string;
+  secondaryColor?: string;
+  gradientDirection?: "horizontal"|"vertical"|"diagonal";
+  backgroundImage?: string;
+  imagePosition?: "center"|"top"|"bottom";
+  imageSize?: "cover"|"contain";
+  overlayOpacity?: number;
+  fallbackColor?: string;
+  headlineFontSize?: "small"|"medium"|"large";
+  headlineAlignment?: "left"|"center"|"right";
+  headlineColor?: string;
+  trustBadgesVisible?: boolean;
+  published?: boolean;
 }
 
 export interface AboutSection {

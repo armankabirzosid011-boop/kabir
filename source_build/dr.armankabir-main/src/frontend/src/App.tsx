@@ -75,9 +75,12 @@ const InvestigationPaymentPage = lazy(
   () => import("./pages/InvestigationPaymentPage"),
 );
 const LandingPage = lazy(() => import("./pages/LandingPage"));
+const DoctorProfilePage = lazy(() => import("./pages/DoctorProfilePage"));
 const PublicClassroomPage = lazy(() => import("./pages/PublicClassroomPage"));
 const ClassroomManagementPage = lazy(() => import("./pages/admin/ClassroomManagementPage"));
 const CvManagementPage = lazy(() => import("./pages/admin/CvManagementPage"));
+const AdminManagementPage = lazy(() => import("./pages/admin/AdminManagementPage"));
+const DoctorProfileManagementPage = lazy(() => import("./pages/admin/DoctorProfileManagementPage"));
 const MedicalCalculatorsPage = lazy(() => import("./pages/MedicalCalculators"));
 const ContentAdminDashboardPage = lazy(
   () => import("./pages/dashboards/ContentAdminDashboard"),
@@ -125,6 +128,8 @@ const PAGE_TITLES: Record<string, string> = {
   "/Admin/Footer": "Footer Management",
   "/Admin/Classroom": "Classroom Management",
   "/Admin/CV": "CV Management",
+  "/Admin/Administration": "Administration",
+  "/Admin/DoctorProfiles": "Doctor Profile Management",
   "/Admin/Staff": "Staff Authentication & Management",
   "/Admin/Uploads": "File Upload Management",
   "/Admin/History": "Patient History Sheet Management",
@@ -213,6 +218,15 @@ const adminCvRoute = createRoute({
   component: () => (
     <AdminSectionPage section="cv">
       <CvManagementPage />
+    </AdminSectionPage>
+  ),
+});
+const adminDoctorProfilesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin/DoctorProfiles",
+  component: () => (
+    <AdminSectionPage section="doctorProfiles">
+      <DoctorProfileManagementPage />
     </AdminSectionPage>
   ),
 });
@@ -367,6 +381,20 @@ const publicClassroomRoute = createRoute({
   path: "/classroom",
   component: PublicClassroomPage,
 });
+const adminManagementRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin/Administration",
+  component: () => (
+    <AdminSectionPage section="administration">
+      <AdminManagementPage />
+    </AdminSectionPage>
+  ),
+});
+const doctorProfileRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/doctors/$slug",
+  component: DoctorProfilePage,
+});
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -381,6 +409,7 @@ const routeTree = rootRoute.addChildren([
   adminFooterRoute,
   adminClassroomRoute,
   adminCvRoute,
+  adminDoctorProfilesRoute,
   adminStaffRoute,
   adminUploadsRoute,
   adminHistoryRoute,
@@ -403,6 +432,8 @@ const routeTree = rootRoute.addChildren([
   outstandingBalancesRoute,
   registrarDashboardRoute,
   publicClassroomRoute,
+  adminManagementRoute,
+  doctorProfileRoute,
 ]);
 const router = createRouter({ routeTree });
 
@@ -486,8 +517,8 @@ function StudentAuthContent({
     event.preventDefault();
     setError("");
     setMessage("");
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
+    if (password.length < 12) {
+      setError("Password must be at least 12 characters.");
       return;
     }
     if (password !== confirmPassword) {
@@ -615,7 +646,7 @@ function StudentAuthContent({
               id="student-signup-password"
               type="password"
               required
-              minLength={8}
+              minLength={12}
               autoComplete="new-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
@@ -767,6 +798,72 @@ function StudentPortal({
   );
 }
 
+function DoctorAuthContent({
+  onBeforeSignIn,
+}: {
+  onBeforeSignIn?: () => Promise<void>;
+}) {
+  const { signIn, signUp, isLoggingIn, authError } = useEmailAuth();
+  const [mode,setMode]=useState<"signin"|"signup">("signin");
+  const [showPassword,setShowPassword]=useState(false);
+  const [email,setEmail]=useState("");
+  const [password,setPassword]=useState("");
+  const [confirm,setConfirm]=useState("");
+  const [name,setName]=useState("");
+  const [phone,setPhone]=useState("");
+  const [designation,setDesignation]=useState("Dr.");
+  const [degree,setDegree]=useState("");
+  const [specialization,setSpecialization]=useState("");
+  const [hospital,setHospital]=useState("");
+  const [bmdc,setBmdc]=useState("");
+  const [error,setError]=useState("");
+  const [success,setSuccess]=useState("");
+
+  const submitSignIn=async(e:React.FormEvent)=>{
+    e.preventDefault();setError("");
+    if(!email.trim()||!password){setError("Please enter registered email and password.");return;}
+    try{await onBeforeSignIn?.();await signIn(email.trim(),password,"doctor");}
+    catch(e){setError(e instanceof Error?e.message:"Invalid email or password.");}
+  };
+  const submitSignUp=async(e:React.FormEvent)=>{
+    e.preventDefault();setError("");setSuccess("");
+    if(!name.trim()||!email.trim()||!password||!confirm){setError("Name, email, password and confirmation are required.");return;}
+    if(password!==confirm){setError("Passwords do not match.");return;}
+    if(password.length<12){setError("Password must be at least 12 characters.");return;}
+    try{
+      await signUp({full_name:name.trim(),email:email.trim(),password,role:"doctor",specialization:specialization.trim(),phone:phone.trim(),designation,degree:degree.trim(),hospital_name:hospital.trim(),bmdc_registration:bmdc.trim()});
+      setSuccess("Your doctor registration has been submitted successfully. Your account is awaiting administrator approval.");
+    }catch(e){setError(e instanceof Error?e.message:"Doctor registration failed.");}
+  };
+
+  return (
+    <Tabs value={mode} onValueChange={(value)=>setMode(value as "signin"|"signup")}>
+      <TabsList className="w-full mb-5"><TabsTrigger value="signin" className="flex-1">Doctor Sign In</TabsTrigger><TabsTrigger value="signup" className="flex-1">Doctor Registration</TabsTrigger></TabsList>
+      <TabsContent value="signin">
+        <form onSubmit={submitSignIn} className="space-y-4">
+          <div><Label htmlFor="doctor-email">Registered email</Label><Input id="doctor-email" type="email" value={email} onChange={(e)=>setEmail(e.target.value)} autoComplete="email"/></div>
+          <div><Label htmlFor="doctor-password">Password</Label><div className="flex gap-2"><Input id="doctor-password" type={showPassword?"text":"password"} value={password} onChange={(e)=>setPassword(e.target.value)} autoComplete="current-password"/><Button type="button" variant="outline" onClick={()=>setShowPassword(v=>!v)}>{showPassword?"Hide":"Show"}</Button></div></div>
+          {(error||authError)&&<p className="text-sm text-destructive">{error||authError}</p>}
+          <Button type="submit" className="h-11 w-full" disabled={isLoggingIn}>{isLoggingIn?"Signing in…":"Doctor Sign In"}</Button>
+          <button type="button" className="w-full text-center text-sm text-primary" onClick={()=>setError("Password reset is not configured yet. Please contact the administrator.")}>Forgot password?</button>
+        </form>
+      </TabsContent>
+      <TabsContent value="signup">
+        <form onSubmit={submitSignUp} className="space-y-3">
+          {(error||success)&&<p className={`text-sm ${success?"text-emerald-700":"text-destructive"}`}>{success||error}</p>}
+          <div className="grid grid-cols-2 gap-2"><div><Label>Full name *</Label><Input value={name} onChange={(e)=>setName(e.target.value)}/></div><div><Label>Professional title</Label><Select value={designation} onValueChange={setDesignation}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{DESIGNATIONS.map(v=><SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select></div></div>
+          <div><Label>Registered email *</Label><Input type="email" value={email} onChange={(e)=>setEmail(e.target.value)} autoComplete="email"/></div>
+          <div className="grid grid-cols-2 gap-2"><div><Label>Password *</Label><Input type="password" value={password} onChange={(e)=>setPassword(e.target.value)} minLength={12}/></div><div><Label>Confirm password *</Label><Input type="password" value={confirm} onChange={(e)=>setConfirm(e.target.value)} minLength={12}/></div></div>
+          <div className="grid grid-cols-2 gap-2"><div><Label>Degree</Label><Input value={degree} onChange={(e)=>setDegree(e.target.value)} placeholder="MBBS, MD, FCPS"/></div><div><Label>Specialization</Label><Input value={specialization} onChange={(e)=>setSpecialization(e.target.value)}/></div></div>
+          <div className="grid grid-cols-2 gap-2"><div><Label>BMDC registration</Label><Input value={bmdc} onChange={(e)=>setBmdc(e.target.value)}/></div><div><Label>Mobile number</Label><Input type="tel" value={phone} onChange={(e)=>setPhone(e.target.value)}/></div></div>
+          <div><Label>Hospital / Clinic</Label><Input value={hospital} onChange={(e)=>setHospital(e.target.value)}/></div>
+          <Button type="submit" className="h-11 w-full" disabled={isLoggingIn}>{isLoggingIn?"Submitting…":"Submit Doctor Registration"}</Button>
+        </form>
+      </TabsContent>
+    </Tabs>
+  );
+}
+
 function StaffAuthContent({
   onBeforeSignIn,
 }: {
@@ -812,8 +909,8 @@ function StaffAuthContent({
     if (!suName.trim()) errs.name = "Full name is required.";
     if (!suEmail.trim()) errs.email = "Email is required.";
     if (!suPassword) errs.password = "Password is required.";
-    else if (suPassword.length < 6)
-      errs.password = "Password must be at least 6 characters.";
+    else if (suPassword.length < 12)
+      errs.password = "Password must be at least 12 characters.";
     if (suPassword !== suConfirm) errs.confirm = "Passwords do not match.";
     if (Object.keys(errs).length > 0) {
       setSuErrors(errs);
@@ -833,6 +930,7 @@ function StaffAuthContent({
         phone: suPhone.trim(),
         role: suRole,
       });
+      setSuSuccess("Your registration has been submitted successfully. Your account is awaiting administrator approval.");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Sign up failed.";
       if (
@@ -1000,7 +1098,7 @@ function StaffAuthContent({
               <Input
                 id="su-password"
                 type="password"
-                placeholder="Min. 6 chars"
+                placeholder="Min. 12 chars"
                 value={suPassword}
                 onChange={(e) => setSuPassword(e.target.value)}
                 data-ocid="auth.signup.input"
@@ -2579,11 +2677,18 @@ function AppRoot() {
               <Tabs value={authTab} onValueChange={setAuthTab}>
                 <TabsList className="w-full mb-5">
                   <TabsTrigger
+                    value="doctor"
+                    className="flex-1 text-xs sm:text-sm"
+                    data-ocid="login.doctor.tab"
+                  >
+                    Doctor Login
+                  </TabsTrigger>
+                  <TabsTrigger
                     value="staff"
                     className="flex-1 text-xs sm:text-sm"
                     data-ocid="login.staff.tab"
                   >
-                    Staff Login / Sign Up
+                    Staff Login
                   </TabsTrigger>
                   <TabsTrigger
                     value="patient"
@@ -2600,6 +2705,11 @@ function AppRoot() {
                     Student
                   </TabsTrigger>
                 </TabsList>
+                <TabsContent value="doctor">
+                  <DoctorAuthContent
+                    onBeforeSignIn={isContentAdmin ? adminLogoutFn : undefined}
+                  />
+                </TabsContent>
                 <TabsContent value="staff">
                   <StaffAuthContent
                     onBeforeSignIn={

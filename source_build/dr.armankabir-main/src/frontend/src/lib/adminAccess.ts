@@ -5,13 +5,15 @@ export type AdminSection =
 	| "footer"
 	| "classroom"
 	| "cv"
+	| "doctorProfiles"
 	| "staff"
 	| "uploads"
 	| "history"
 	| "archive"
 	| "roles"
 	| "audit"
-	| "settings";
+	| "settings"
+	| "administration";
 
 export type AdminPrincipal = "content-admin" | "system-admin" | "other";
 
@@ -22,7 +24,7 @@ export function canAccessAdminSection(
 	if (principal === "system-admin") return true;
 	return (
 		principal === "content-admin" &&
-		(section === "dashboard" || section === "content" || section === "announcements" || section === "footer")
+		(section === "dashboard" || section === "content" || section === "announcements" || section === "footer" || section === "doctorProfiles")
 	);
 }
 
@@ -42,6 +44,8 @@ const adminSectionByPath: Record<string, AdminSection> = {
 	"/Admin/Footer": "footer",
 	"/Admin/Classroom": "classroom",
 	"/Admin/CV": "cv",
+	"/Admin/Administration": "administration",
+	"/Admin/DoctorProfiles": "doctorProfiles",
 	"/Admin/Staff": "staff",
 	"/Admin/Uploads": "uploads",
 	"/Admin/History": "history",

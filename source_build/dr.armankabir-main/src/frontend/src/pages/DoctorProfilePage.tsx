@@ -1,0 +1,66 @@
+import { useEffect, useState } from "react";
+import { useParams } from "@tanstack/react-router";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Building2, CalendarDays, Download, LoaderCircle } from "lucide-react";
+import { doctorProfileService, type DoctorProfile } from "@/services/doctorProfiles";
+
+export default function DoctorProfilePage() {
+  const { slug } = useParams({ strict: false }) as { slug: string };
+  const [doctor, setDoctor] = useState<DoctorProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+    doctorProfileService.publicDetail(slug)
+      .then((result) => {
+        if (!active) return;
+        setDoctor(result.doctor);
+        document.title = `${result.doctor.name} — Doctor Profile | Dr. Arman Kabir Care`;
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(loadError instanceof Error ? loadError.message : "Doctor profile unavailable.");
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [slug]);
+
+  if (loading) return <div className="flex min-h-[60vh] items-center justify-center"><LoaderCircle className="size-6 animate-spin" /></div>;
+  if (error || !doctor) return <main className="mx-auto max-w-3xl px-4 py-16 text-center"><h1 className="text-2xl font-bold">Doctor profile unavailable</h1><p className="mt-3 text-muted-foreground">{error}</p></main>;
+
+  const startAppointment = () => {
+    window.location.href = "/Appointments";
+  };
+
+  return (
+    <main className="min-h-screen bg-background px-4 py-10 sm:px-6">
+      <article className="mx-auto max-w-5xl">
+        <Card className="overflow-hidden">
+          <CardContent className="grid gap-6 p-6 md:grid-cols-[220px_1fr] md:p-8">
+            {doctor.photograph_url
+              ? <img src={doctor.photograph_url} alt={doctor.name} className="h-56 w-full rounded-2xl object-cover md:h-64" />
+              : <div className="flex h-56 items-center justify-center rounded-2xl bg-primary/10 text-4xl font-bold text-primary md:h-64">{doctor.name.split(" ").slice(-2).map((word) => word[0]).join("")}</div>}
+            <div className="space-y-3">
+              <p className="text-sm font-medium text-primary">{doctor.designation || "Doctor"}</p>
+              <h1 className="font-display text-3xl font-bold">{doctor.name}</h1>
+              {doctor.specialty && <p className="text-lg text-primary">{doctor.specialty}</p>}
+              {doctor.short_qualifications && <p className="text-muted-foreground">{doctor.short_qualifications}</p>}
+              {doctor.years_experience != null && <p className="text-sm text-muted-foreground">{doctor.years_experience} years of experience</p>}
+              <Button onClick={startAppointment} className="mt-2"><CalendarDays className="mr-2 size-4" />Book Appointment</Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <div className="mt-6 grid gap-6 md:grid-cols-2">
+          {(doctor.full_bio || doctor.short_bio) && <Card><CardContent className="p-6"><h2 className="text-xl font-bold">About the Doctor</h2><p className="mt-3 whitespace-pre-line text-muted-foreground">{doctor.full_bio || doctor.short_bio}</p></CardContent></Card>}
+          {(doctor.workplace || doctor.chamber_name || doctor.chamber_address) && <Card><CardContent className="p-6"><h2 className="text-xl font-bold">Hospital and Chamber</h2><div className="mt-3 space-y-2 text-sm text-muted-foreground">{doctor.workplace && <p className="flex gap-2"><Building2 className="mt-0.5 size-4 shrink-0" />{doctor.workplace}</p>}<p>{doctor.chamber_name}</p><p className="whitespace-pre-line">{doctor.chamber_address}</p>{doctor.public_contact && <p>{doctor.public_contact}</p>}</div></CardContent></Card>}
+          {doctor.appointment_instructions && <Card><CardContent className="p-6"><h2 className="text-xl font-bold">Appointment Instructions</h2><p className="mt-3 whitespace-pre-line text-muted-foreground">{doctor.appointment_instructions}</p></CardContent></Card>}
+          {doctor.cv?.pdf_path && <Card><CardContent className="p-6"><h2 className="text-xl font-bold">Doctor CV</h2><a href={doctor.cv.pdf_path} target="_blank" rel="noreferrer"><Button className="mt-3" variant="outline"><Download className="mr-2 size-4" />View / Download CV</Button></a></CardContent></Card>}
+        </div>
+      </article>
+    </main>
+  );
+}
