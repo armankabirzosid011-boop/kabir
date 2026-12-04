@@ -13,6 +13,7 @@ handleCors();
 requireMethod('GET');
 
 $user = requireAuth();
+requirePermission('view_appointments');
 $pagination = getPaginationParams();
 
 try {
@@ -57,6 +58,11 @@ try {
     $scope = patientScopeFilter($user, $params, 'a.patient_id');
     if ($scope !== null) {
         $where[] = $scope;
+    }
+    if (in_array((string) ($user['role'] ?? ''), ['consultant_doctor', 'medical_officer'], true)) {
+        $doctorId = (int) ($user['id'] ?? 0);
+        $where[] = 'a.doctor_id = :own_doctor_id';
+        $params[':own_doctor_id'] = $doctorId;
     }
     
     $whereClause = $where ? 'WHERE ' . implode(' AND ', $where) : '';

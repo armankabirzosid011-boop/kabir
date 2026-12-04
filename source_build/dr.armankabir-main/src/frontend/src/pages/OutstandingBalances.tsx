@@ -49,11 +49,7 @@ function loadAppointmentPayments(): Array<{
   partialAmount?: number;
   paymentMethod?: string;
 }> {
-  try {
-    return JSON.parse(storage.getItem("appointmentPayments") || "[]");
-  } catch {
-    return [];
-  }
+  return [];
 }
 
 function loadProcedureReceipts(): Array<{
@@ -133,7 +129,6 @@ function buildBalanceRows(): BalanceRow[] {
     if (r.date) row.dates.push(r.date);
   }
 
-  // --- appointmentPayments
   for (const a of loadAppointmentPayments()) {
     if (a.status === "paid") continue;
     const key = getKey(a.registerNumber, a.patientName);

@@ -13,6 +13,7 @@ handleCors();
 requireMethod('POST');
 
 $user = requireAuth();
+requirePermission('manage_appointments');
 $input = getJsonInput();
 
 $id = (int)($input['id'] ?? 0);
@@ -22,8 +23,9 @@ if (!$id) {
 
 try {
     $db = Database::getInstance();
+    $db->beginTransaction();
 
-    $existingStmt = $db->prepare('SELECT patient_id FROM appointments WHERE id = :id');
+    $existingStmt = $db->prepare('SELECT patient_id, status FROM appointments WHERE id = :id FOR UPDATE');
     $existingStmt->execute([':id' => $id]);
     $existing = $existingStmt->fetch();
     if (!$existing) {
@@ -83,10 +85,26 @@ try {
     $stmt = $db->prepare("UPDATE appointments SET $updateStr WHERE id = :id");
     $stmt->execute($params);
     
+    if (isset($input['status'])) {
+        $history = $db->prepare(
+            'INSERT INTO appointment_status_history (appointment_id, old_status, new_status, changed_by, change_reason) '
+            . 'VALUES (:appointment_id, :old_status, :new_status, :changed_by, :reason)'
+        );
+        $history->execute([
+            ':appointment_id' => $id,
+            ':old_status' => $existing['status'],
+            ':new_status' => $input['status'],
+            ':changed_by' => (int) $user['id'],
+            ':reason' => trim((string) ($input['change_reason'] ?? 'Status updated')),
+        ]);
+    }
+    $db->commit();
+
     logAudit($user['id'], null, 'update', 'appointment', $id);
     
     successResponse(null, 'Appointment updated successfully');
-} catch (\Exception $e) {
+} catch (\Throwable $e) {
+    if (isset($db) && $db->inTransaction()) $db->rollBack();
     error_log('Update appointment error: ' . $e->getMessage());
     errorResponse('Failed to update appointment', 500);
 }

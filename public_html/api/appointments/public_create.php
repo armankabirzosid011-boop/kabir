@@ -76,25 +76,71 @@ $details = [
 
 try {
     $db = Database::getInstance();
+    $db->beginTransaction();
+
+    $normalizedPhone = preg_replace('/\D+/', '', $patientPhone) ?: '';
+    $patientId = null;
+    $patientStmt = $db->prepare(
+        'SELECT id FROM patients WHERE phone = :phone OR phone = :national LIMIT 1'
+    );
+    $nationalPhone = strlen($normalizedPhone) === 11 && str_starts_with($normalizedPhone, '0')
+        ? substr($normalizedPhone, 1)
+        : $normalizedPhone;
+    $patientStmt->execute([':phone' => $normalizedPhone, ':national' => $nationalPhone]);
+    $foundPatient = $patientStmt->fetch();
+    if ($foundPatient) {
+        $patientId = (int) $foundPatient['id'];
+    }
+
+    $month = date('Ym');
+    $sequence = $db->prepare(
+        'INSERT INTO appointment_number_sequences (sequence_month, last_number) '
+        . 'VALUES (:month, 1) ON DUPLICATE KEY UPDATE last_number = last_number + 1'
+    );
+    $sequence->execute([':month' => $month]);
+    $sequenceRead = $db->prepare('SELECT last_number FROM appointment_number_sequences WHERE sequence_month = :month');
+    $sequenceRead->execute([':month' => $month]);
+    $sequenceNumber = (int) $sequenceRead->fetchColumn();
+    $requestNumber = sprintf('APT-%s-%06d', $month, $sequenceNumber);
+
     $stmt = $db->prepare(
         'INSERT INTO appointments
-            (patient_name, patient_phone, appointment_date, appointment_time, `type`, `status`, chief_complaint, notes, is_public_request, created_by)
+            (patient_id, patient_name, patient_phone, appointment_date, appointment_time, request_number, booking_source,
+             `type`, `status`, chief_complaint, notes, is_public_request, created_by)
          VALUES
-            (:patient_name, :patient_phone, :appointment_date, :appointment_time, :type, \'scheduled\', :chief_complaint, :notes, 1, NULL)'
+            (:patient_id, :patient_name, :patient_phone, :appointment_date, :appointment_time, :request_number, :booking_source,
+             :type, :status, :chief_complaint, :notes, 1, NULL)'
     );
     $stmt->execute([
+        ':patient_id' => $patientId,
         ':patient_name' => $patientName,
         ':patient_phone' => $patientPhone,
         ':appointment_date' => $appointmentDate,
         ':appointment_time' => $appointmentTime !== '' ? $appointmentTime : null,
+        ':request_number' => $requestNumber,
+        ':booking_source' => 'homepage',
         ':type' => $bookingType === 'admitted' ? 'consultation' : 'regular',
+        ':status' => 'scheduled',
         ':chief_complaint' => $details['reason'] ?: $details['admission_reason'],
         ':notes' => json_encode($details, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
     ]);
 
+    $appointmentId = (int) $db->lastInsertId();
+    $history = $db->prepare(
+        'INSERT INTO appointment_status_history (appointment_id, old_status, new_status, changed_by, change_reason) '
+        . 'VALUES (:appointment_id, NULL, \'scheduled\', NULL, \'Public booking request received\')'
+    );
+    $history->execute([':appointment_id' => $appointmentId]);
+    $db->commit();
+
     http_response_code(201);
-    successResponse(['id' => (int) $db->lastInsertId()], 'Booking request received. Staff will contact you to confirm.');
+    successResponse([
+        'id' => $appointmentId,
+        'request_number' => $requestNumber,
+        'patient_id' => $patientId,
+    ], 'Booking request received. Staff will contact you to confirm.');
 } catch (Throwable $e) {
+    if (isset($db) && $db->inTransaction()) $db->rollBack();
     error_log('Public appointment request failed: ' . $e->getMessage());
     errorResponse('Could not submit your request. Please try again.', 500);
 }

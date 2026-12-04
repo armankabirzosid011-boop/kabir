@@ -1,0 +1,42 @@
+<?php
+require_once __DIR__ . '/common.php';
+handleCors();
+requireMethod('GET');
+$admin = testimonialAdmin();
+testimonialRequirePermission($admin, 'view_testimonials');
+
+$db = Database::getInstance();
+$page = max(1, (int) getParam('page', 1));
+$limit = min(100, max(1, (int) getParam('limit', 24)));
+$offset = ($page - 1) * $limit;
+$status = trim((string) getParam('status', ''));
+$search = trim((string) getParam('search', ''));
+$rating = filter_var(getParam('rating'), FILTER_VALIDATE_INT);
+
+$where = ['deleted_at IS NULL'];
+$params = [];
+if (in_array($status, ['draft','pending','published','rejected','archived','trashed'], true)) {
+    if ($status === 'archived') $where[] = 'archived_at IS NOT NULL';
+    elseif ($status === 'trashed') $where = ['deleted_at IS NOT NULL'];
+    else $where[] = 'status = :status';
+    if ($status !== 'archived' && $status !== 'trashed') $params[':status'] = $status;
+}
+if ($status === 'trashed') $where = ['deleted_at IS NOT NULL'];
+if ($search !== '') {
+    $where[] = '(patient_name LIKE :search OR display_name LIKE :search OR testimonial_text LIKE :search OR testimonial_text_bn LIKE :search)';
+    $params[':search'] = '%' . $search . '%';
+}
+if ($rating !== false && $rating >= 1 && $rating <= 5) {
+    $where[] = 'rating = :rating';
+    $params[':rating'] = $rating;
+}
+$whereSql = implode(' AND ', $where);
+$count = $db->prepare("SELECT COUNT(*) FROM testimonials WHERE $whereSql");
+$count->execute($params);
+$total = (int) $count->fetchColumn();
+$stmt = $db->prepare("SELECT * FROM testimonials WHERE $whereSql ORDER BY created_at DESC LIMIT :limit OFFSET :offset");
+foreach ($params as $key => $value) $stmt->bindValue($key, $value);
+$stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+$stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+$stmt->execute();
+paginatedResponse($stmt->fetchAll(PDO::FETCH_ASSOC), $total, $page, $limit);

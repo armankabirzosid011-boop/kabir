@@ -22,6 +22,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useSiteConfig } from "../hooks/useSiteConfig";
 import type { Testimonial } from "../services/landing";
+import { testimonialService, type AdminTestimonial } from "../services/testimonials";
 
 function StarRating({
   value,
@@ -65,12 +66,9 @@ export default function TestimonialsSection({
   const {
     config,
     updateTestimonials,
-    isLoading,
-    isError,
-    error,
     isSaving,
   } = useSiteConfig();
-  const { testimonials, heading } = config.testimonialsSection;
+  const { heading } = config.testimonialsSection;
   const [editHeading, setEditHeading] = useState(false);
   const [headingDraft, setHeadingDraft] = useState(heading);
   const [headingDraftBn, setHeadingDraftBn] = useState(config.testimonialsSection.headingBn ?? "");
@@ -78,6 +76,31 @@ export default function TestimonialsSection({
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
+  const [databaseTestimonials, setDatabaseTestimonials] = useState<AdminTestimonial[]>([]);
+  const [databaseLoading, setDatabaseLoading] = useState(false);
+  const [databaseError, setDatabaseError] = useState("");
+
+  const loadTestimonials = useCallback(async () => {
+    setDatabaseLoading(true);
+    setDatabaseError("");
+    try {
+      if (isAdmin) {
+        const result = await testimonialService.adminList();
+        setDatabaseTestimonials(result.items);
+      } else {
+        const publicTestimonials = await testimonialService.publicList();
+        setDatabaseTestimonials(publicTestimonials as AdminTestimonial[]);
+      }
+    } catch (loadError) {
+      setDatabaseError(loadError instanceof Error ? loadError.message : "Could not load testimonials.");
+    } finally {
+      setDatabaseLoading(false);
+    }
+  }, [isAdmin]);
+
+  useEffect(() => {
+    void loadTestimonials();
+  }, [loadTestimonials]);
 
   useEffect(() => {
     setHeadingDraft(heading);
@@ -89,9 +112,10 @@ export default function TestimonialsSection({
 
   const save = useCallback(
     async (list: Testimonial[]) => {
-      await updateTestimonials({ testimonials: list });
+      void list;
+      await loadTestimonials();
     },
-    [updateTestimonials],
+    [loadTestimonials],
   );
 
   const openAdd = () => {
@@ -119,11 +143,17 @@ export default function TestimonialsSection({
       return;
     }
     if (editId) {
-      const updated = testimonials.map((t) =>
-        t.id === editId ? { ...t, ...form } : t,
-      );
       try {
-        await save(updated);
+        await testimonialService.update({
+          id: Number(editId),
+          patientName: form.patientName,
+          patientNameBn: form.patientNameBn,
+          quote: form.quote,
+          quoteBn: form.quoteBn,
+          rating: form.rating,
+          date: form.date,
+        });
+        await loadTestimonials();
         toast.success("Testimonial updated.");
       } catch (saveError) {
         toast.error(
@@ -134,12 +164,18 @@ export default function TestimonialsSection({
         return;
       }
     } else {
-      const newT: Testimonial = {
-        id: Date.now().toString(36),
-        ...form,
-      };
       try {
-        await save([...testimonials, newT]);
+        await testimonialService.create({
+          patientName: form.patientName,
+          patientNameBn: form.patientNameBn,
+          quote: form.quote,
+          quoteBn: form.quoteBn,
+          rating: form.rating,
+          date: form.date,
+          status: "draft",
+          consent_status: "not_requested",
+        });
+        await loadTestimonials();
         toast.success("Testimonial added.");
       } catch (saveError) {
         toast.error(
@@ -154,9 +190,11 @@ export default function TestimonialsSection({
   };
 
   const handleDelete = async (id: string) => {
+    if (!window.confirm("Move this testimonial to trash?")) return;
     try {
-      await save(testimonials.filter((t) => t.id !== id));
-      toast.success("Testimonial removed.");
+      await testimonialService.remove(Number(id));
+      await loadTestimonials();
+      toast.success("Testimonial moved to trash.");
     } catch (saveError) {
       toast.error(
         saveError instanceof Error
@@ -188,15 +226,15 @@ export default function TestimonialsSection({
       data-ocid="testimonials.section"
     >
       <div className="max-w-6xl mx-auto">
-        {isLoading && (
+        {databaseLoading && (
           <p className="mb-4 text-sm text-muted-foreground" role="status">
             Loading testimonials from the server…
           </p>
         )}
-        {isError && (
+        {databaseError && (
           <p className="mb-4 text-sm text-destructive" role="alert">
             Could not load saved testimonials
-            {error instanceof Error ? `: ${error.message}` : "."}
+            {`: ${databaseError}`}
           </p>
         )}
         {/* Header */}
@@ -285,12 +323,12 @@ export default function TestimonialsSection({
             </p>
           )}
           <p className="text-muted-foreground text-sm">
-            {testimonials.length > 0 ? "Real feedback from our patients." : ""}
+            {databaseTestimonials.length > 0 ? "Real feedback from our patients." : ""}
           </p>
         </motion.div>
 
         {/* Cards */}
-        {testimonials.length === 0 ? (
+        {databaseTestimonials.length === 0 ? (
           <div
             className="text-center py-16 text-muted-foreground"
             data-ocid="testimonials.empty_state"
@@ -305,7 +343,7 @@ export default function TestimonialsSection({
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {testimonials.map((t, idx) => (
+            {databaseTestimonials.map((t, idx) => (
               <motion.div
                 key={t.id}
                 initial={{ opacity: 0, y: 16 }}
@@ -342,6 +380,12 @@ export default function TestimonialsSection({
                       </div>
                       {isAdmin && (
                         <div className="flex gap-1">
+                          {t.status !== "published" && (
+                            <button type="button" onClick={() => void testimonialService.status(Number(t.id), "publish").then(loadTestimonials).catch((e) => toast.error(e instanceof Error ? e.message : "Could not publish."))} className="px-2 py-1 rounded text-xs border" aria-label="Publish testimonial">Publish</button>
+                          )}
+                          {t.status === "published" && (
+                            <button type="button" onClick={() => void testimonialService.status(Number(t.id), "unpublish").then(loadTestimonials).catch((e) => toast.error(e instanceof Error ? e.message : "Could not unpublish."))} className="px-2 py-1 rounded text-xs border" aria-label="Unpublish testimonial">Unpublish</button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openEdit(t)}

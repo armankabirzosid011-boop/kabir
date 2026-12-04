@@ -14,6 +14,7 @@ handleCors();
 requireMethod('POST');
 
 $user = requireAuth();
+requirePermission('manage_appointments');
 $input = getJsonInput();
 
 $id = (int)($input['id'] ?? null);
@@ -36,14 +37,26 @@ try {
     }
     
     // Soft-delete: set status to cancelled
-    $stmt = $db->prepare("UPDATE appointments SET status = 'cancelled', updated_at = NOW() WHERE id = :id");
+    $db->beginTransaction();
+    $stmt = $db->prepare("UPDATE appointments SET status = 'cancelled', cancelled_at = NOW(), updated_at = NOW() WHERE id = :id");
     $stmt->execute([':id' => $id]);
+    $history = $db->prepare(
+        'INSERT INTO appointment_status_history (appointment_id, old_status, new_status, changed_by, change_reason) '
+        . 'VALUES (:appointment_id, :old_status, \'cancelled\', :changed_by, \'Appointment cancelled\')'
+    );
+    $history->execute([
+        ':appointment_id' => $id,
+        ':old_status' => (string) ($existing['status'] ?? 'scheduled'),
+        ':changed_by' => (int) $user['id'],
+    ]);
+    $db->commit();
     
     logAudit($user['id'], null, 'delete', 'appointment', $id, $existing, null);
     
     successResponse(null, 'Appointment cancelled successfully');
     
-} catch (\Exception $e) {
+} catch (\Throwable $e) {
+    if (isset($db) && $db->inTransaction()) $db->rollBack();
     error_log('Delete appointment error: ' . $e->getMessage());
     errorResponse('Failed to cancel appointment', 500);
 }

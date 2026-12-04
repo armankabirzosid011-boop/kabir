@@ -134,61 +134,11 @@ function saveSerials(data: SerialEntry[]) {
 }
 
 function loadAppointments(): AppointmentEntry[] {
-  try {
-    const a = JSON.parse(
-      storage.getItem("clinic_appointments") || "[]",
-    ) as AppointmentEntry[];
-    const b = JSON.parse(
-      storage.getItem("public_appointment_requests") || "[]",
-    );
-    // Merge: public requests that have preferredDate → convert to AppointmentEntry
-    const converted = b
-      .filter((x: Record<string, unknown>) => x.preferredDate || x.date)
-      .map((x: Record<string, unknown>) => ({
-        id: x.id || x.patientName,
-        patientName: (x.patientName || x.name || "") as string,
-        phone: (x.phone || "") as string,
-        date: (x.preferredDate || x.date || "") as string,
-        time: (x.preferredTime || x.time || "") as string,
-        reason: (x.reason || x.notes || "") as string,
-        status:
-          (x.status as AppointmentStatus) === "confirmed"
-            ? "confirmed"
-            : (x.status as AppointmentStatus) === "cancelled"
-              ? "cancelled"
-              : "scheduled",
-        doctor: (x.preferredDoctor || x.doctor || "") as string,
-        chamber: (x.preferredChamber || x.chamber || "") as string,
-        registerNumber: (x.registerNumber || "") as string,
-        appointmentType: ((x.appointmentType as AppointmentType) ||
-          "chamber") as AppointmentType,
-        hospitalName: (x.hospitalName || "") as string,
-        bedWardNumber: (x.bedWardNumber || "") as string,
-        admissionReason: (x.admissionReason || "") as string,
-        referringDoctor: (x.referringDoctor || "") as string,
-        serialNumber: x.serialNumber as number | undefined,
-        serialDate: (x.serialDate || "") as string,
-        visitTime: (x.visitTime || "") as string,
-        _isPublic: true,
-      }));
-    // Deduplicate by id
-    const combined: AppointmentEntry[] = [...a];
-    for (const c of converted) {
-      if (!combined.find((x) => x.id === c.id)) combined.push(c);
-    }
-    return combined;
-  } catch {
-    return [];
-  }
+  return [];
 }
 
 function saveAppointments(data: AppointmentEntry[]) {
-  storage.setItem(
-    "clinic_appointments",
-    JSON.stringify(
-      data.filter((d) => !(d as unknown as Record<string, unknown>)._isPublic),
-    ),
-  );
+  void data;
 }
 
 function uid() {

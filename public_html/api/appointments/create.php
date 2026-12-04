@@ -13,6 +13,7 @@ handleCors();
 requireMethod('POST');
 
 $user = requireAuth();
+requirePermission('manage_appointments');
 $input = getJsonInput();
 
 if (!empty($input['patient_id'])) {
@@ -40,12 +41,24 @@ if (!in_array($appointmentStatus, $allowedStatuses)) {
 
 try {
     $db = Database::getInstance();
+    $db->beginTransaction();
+    
+    $month = date('Ym');
+    $sequence = $db->prepare(
+        'INSERT INTO appointment_number_sequences (sequence_month, last_number) '
+        . 'VALUES (:month, 1) ON DUPLICATE KEY UPDATE last_number = last_number + 1'
+    );
+    $sequence->execute([':month' => $month]);
+    $sequenceRead = $db->prepare('SELECT last_number FROM appointment_number_sequences WHERE sequence_month = :month');
+    $sequenceRead->execute([':month' => $month]);
+    $sequenceNumber = (int) $sequenceRead->fetchColumn();
+    $requestNumber = sprintf('APT-%s-%06d', $month, $sequenceNumber);
     
     // Generate serial number for the day
     $date = $input['appointment_date'];
     $doctorId = isset($input['doctor_id']) ? (int)$input['doctor_id'] : null;
     
-    // Use separate query for serial number to avoid PDO duplicate named parameter issue
+    // Lock the doctor's queue when assigning a serial number.
     $serialSql = 'SELECT COALESCE(MAX(serial_number), 0) + 1 as next_serial FROM appointments WHERE appointment_date = :date';
     $serialParams = [':date' => $date];
     if ($doctorId) {
@@ -59,8 +72,10 @@ try {
     $serialNumber = (int)$serialStmt->fetch()['next_serial'];
     
     $stmt = $db->prepare('
-        INSERT INTO appointments (patient_id, patient_name, patient_phone, doctor_id, appointment_date, appointment_time, serial_number, `type`, `status`, chief_complaint, notes, is_public_request, created_by)
-        VALUES (:patient_id, :patient_name, :patient_phone, :doctor_id, :appointment_date, :appointment_time, :serial_number, :appt_type, :appt_status, :chief_complaint, :notes, :is_public_request, :created_by)
+        INSERT INTO appointments (patient_id, patient_name, patient_phone, doctor_id, appointment_date, appointment_time,
+            serial_number, request_number, booking_source, `type`, `status`, chief_complaint, notes, is_public_request, created_by)
+        VALUES (:patient_id, :patient_name, :patient_phone, :doctor_id, :appointment_date, :appointment_time,
+            :serial_number, :request_number, :booking_source, :appt_type, :appt_status, :chief_complaint, :notes, :is_public_request, :created_by)
     ');
     
     $stmt->execute([
@@ -71,6 +86,8 @@ try {
         ':appointment_date' => $date,
         ':appointment_time' => $input['appointment_time'] ?? null,
         ':serial_number' => $serialNumber,
+        ':request_number' => $requestNumber,
+        ':booking_source' => (string) ($input['booking_source'] ?? 'staff'),
         ':appt_type' => $appointmentType,
         ':appt_status' => $appointmentStatus,
         ':chief_complaint' => $input['chief_complaint'] ?? null,
@@ -80,12 +97,30 @@ try {
     ]);
     
     $appointmentId = (int)$db->lastInsertId();
-    
+
+    $history = $db->prepare(
+        'INSERT INTO appointment_status_history (appointment_id, old_status, new_status, changed_by, change_reason) '
+        . 'VALUES (:appointment_id, NULL, :new_status, :changed_by, \'Appointment created\')'
+    );
+    $history->execute([
+        ':appointment_id' => $appointmentId,
+        ':new_status' => $appointmentStatus,
+        ':changed_by' => (int) $user['id'],
+    ]);
+    $db->commit();
+
     logAudit($user['id'], null, 'create', 'appointment', $appointmentId);
     
-    successResponse(['id' => $appointmentId, 'serial_number' => $serialNumber], 'Appointment created successfully');
+    successResponse([
+        'id' => $appointmentId,
+        'serial_number' => $serialNumber,
+        'request_number' => $requestNumber,
+    ], 'Appointment created successfully');
     
-} catch (\Exception $e) {
+} catch (\Throwable $e) {
+    if (isset($db) && $db->inTransaction()) {
+        $db->rollBack();
+    }
     error_log('Create appointment error: ' . $e->getMessage());
     errorResponse('Failed to create appointment', 500);
 }

@@ -51,7 +51,6 @@ import type {
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const APT_PAYMENTS_KEY = "appointmentPayments";
 const APT_RATES_KEY = "appointment_rates";
 
 export const APPOINTMENT_TYPES = [
@@ -99,15 +98,11 @@ interface AppointmentPaymentRecord {
 // ── Storage helpers ────────────────────────────────────────────────────────────
 
 function loadPayments(): AppointmentPaymentRecord[] {
-  try {
-    return JSON.parse(storage.getItem(APT_PAYMENTS_KEY) || "[]");
-  } catch {
-    return [];
-  }
+  return [];
 }
 
 function savePayments(data: AppointmentPaymentRecord[]) {
-  storage.setItem(APT_PAYMENTS_KEY, JSON.stringify(data));
+  void data;
 }
 
 function loadRates(): AppointmentRate[] {
@@ -134,47 +129,6 @@ function findRate(
   );
   return match ? match.fee : null;
 }
-
-// Default sample payments
-const DEFAULT_PAYMENTS: AppointmentPaymentRecord[] = [
-  {
-    id: "apt-001",
-    patientName: "Rahima Begum",
-    registerNumber: "0012/26",
-    date: new Date().toISOString().split("T")[0],
-    doctor: "Dr. Arman Kabir",
-    appointmentType: "New Patient",
-    chamber: "University Dental College, Dhaka",
-    fee: 800,
-    paymentMethod: "cash",
-    status: "paid",
-  },
-  {
-    id: "apt-002",
-    patientName: "Karim Uddin",
-    registerNumber: "0021/26",
-    date: new Date().toISOString().split("T")[0],
-    doctor: "Dr. Samia Shikder",
-    appointmentType: "Follow-up",
-    chamber: "Moghbazar Chamber",
-    fee: 500,
-    paymentMethod: "bkash",
-    status: "unpaid",
-  },
-  {
-    id: "apt-003",
-    patientName: "Nasreen Akter",
-    registerNumber: "0035/26",
-    date: new Date(Date.now() - 86400000).toISOString().split("T")[0],
-    doctor: "Dr. Arman Kabir",
-    appointmentType: "Urgent",
-    chamber: "University Dental College, Dhaka",
-    fee: 1000,
-    paymentMethod: "nagad",
-    status: "partial",
-    partialAmount: 500,
-  },
-];
 
 // ── Receipt Print Doc ──────────────────────────────────────────────────────────
 
@@ -884,12 +838,7 @@ function FeeSettingsPanel({
 
 export default function AppointmentPayment() {
   const [payments, setPayments] = useState<AppointmentPaymentRecord[]>(() => {
-    const saved = loadPayments();
-    if (saved.length === 0) {
-      savePayments(DEFAULT_PAYMENTS);
-      return DEFAULT_PAYMENTS;
-    }
-    return saved;
+    return loadPayments();
   });
   const [rates, setRates] = useState<AppointmentRate[]>(() => loadRates());
   const [showFeePanel, setShowFeePanel] = useState(false);

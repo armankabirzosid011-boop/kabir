@@ -30,7 +30,6 @@ import { storage } from "../lib/storageAdapter";
 // ── Storage keys ───────────────────────────────────────────────────────────────
 
 const PROC_PAYMENTS_KEY = "procedurePayments";
-const APT_PAYMENTS_KEY = "appointmentPayments";
 const OTHER_PAYMENTS_KEY = "otherPayments";
 const REFUNDS_KEY = "paymentRefunds";
 
@@ -87,11 +86,7 @@ function loadAppointmentPayments(): Array<{
   doctor?: string;
   paymentMethod?: string;
 }> {
-  try {
-    return JSON.parse(storage.getItem(APT_PAYMENTS_KEY) || "[]");
-  } catch {
-    return [];
-  }
+  return [];
 }
 
 function loadOtherPayments(): OtherPaymentRecord[] {

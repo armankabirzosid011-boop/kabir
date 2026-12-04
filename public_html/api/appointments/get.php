@@ -13,6 +13,7 @@ handleCors();
 requireMethod('GET');
 
 $user = requireAuth();
+requirePermission('view_appointments');
 $id = (int)($_GET['id'] ?? null);
 
 if (!$id) {

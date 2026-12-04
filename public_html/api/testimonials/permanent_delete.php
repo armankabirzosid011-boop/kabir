@@ -1,0 +1,20 @@
+<?php
+require_once __DIR__ . '/common.php';
+handleCors();
+requireMethod('POST');
+$admin = testimonialAdmin();
+testimonialRequirePermission($admin, 'permanently_delete_testimonials');
+requireCsrfToken();
+$input = getJsonInput();
+$id = (int) ($input['id'] ?? 0);
+if ($id < 1 || ($input['confirm'] ?? false) !== true) errorResponse('Permanent deletion requires explicit confirmation.', 422);
+$db = Database::getInstance();
+$find = $db->prepare("SELECT id,status FROM testimonials WHERE id=:id AND deleted_at IS NOT NULL");
+$find->execute([':id' => $id]);
+if (!$find->fetch()) errorResponse('Only trashed testimonials can be permanently deleted.', 409);
+$db->beginTransaction();
+$db->prepare('DELETE FROM testimonial_status_history WHERE testimonial_id=:id')->execute([':id' => $id]);
+$db->prepare('DELETE FROM testimonials WHERE id=:id')->execute([':id' => $id]);
+testimonialAudit($db, $id, $admin, 'testimonial_permanent_delete', ['status' => 'trashed'], null);
+$db->commit();
+successResponse(['id' => $id], 'Testimonial permanently deleted');
