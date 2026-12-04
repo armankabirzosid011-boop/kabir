@@ -116,6 +116,34 @@ export const authService = {
     });
   },
 
+  /** Request a neutral, email-based password recovery response. */
+  async requestPasswordReset(email: string): Promise<void> {
+    await post('/auth/forgot_password.php', { email });
+  },
+
+  /** Validate a reset token with the PHP API before showing the reset form. */
+  async validatePasswordResetToken(token: string): Promise<void> {
+    const result = await post<{ valid: boolean }>('/auth/validate_reset_token.php', {
+      token,
+    });
+    if (!result.valid) {
+      throw new ApiError('This password reset link is invalid or has expired.', 400);
+    }
+  },
+
+  /** Change a password using a single-use recovery token. */
+  async resetPassword(
+    token: string,
+    password: string,
+    confirmPassword: string,
+  ): Promise<void> {
+    await post('/auth/reset_password.php', {
+      token,
+      password,
+      confirm_password: confirmPassword,
+    });
+  },
+
   /** Restore a valid public portal admin session */
   async verifyAdminSession(): Promise<ContentAdminAccount | null> {
     try {

@@ -1,3 +1,4 @@
+import PasswordRecoveryRequest from "@/components/PasswordRecoveryRequest";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,6 +20,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { get, post } from "@/lib/apiClient";
+import { getPasswordPolicyError } from "@/lib/passwordPolicy";
 import {
   initializeServerStorage,
   resetServerStorage,
@@ -54,6 +56,7 @@ import {
   AdminAccessDenied,
   AdminSectionPage,
 } from "./pages/AdminControlPanelPage";
+import PasswordResetPage from "./pages/PasswordResetPage";
 import { authService } from "./services/auth";
 import type { DoctorAccount, PatientAccount } from "./services/auth";
 import {
@@ -800,8 +803,10 @@ function StudentPortal({
 
 function DoctorAuthContent({
   onBeforeSignIn,
+  onForgotPassword,
 }: {
   onBeforeSignIn?: () => Promise<void>;
+  onForgotPassword?: () => void;
 }) {
   const { signIn, signUp, isLoggingIn, authError } = useEmailAuth();
   const [mode,setMode]=useState<"signin"|"signup">("signin");
@@ -829,7 +834,8 @@ function DoctorAuthContent({
     e.preventDefault();setError("");setSuccess("");
     if(!name.trim()||!email.trim()||!password||!confirm){setError("Name, email, password and confirmation are required.");return;}
     if(password!==confirm){setError("Passwords do not match.");return;}
-    if(password.length<12){setError("Password must be at least 12 characters.");return;}
+    const passwordError = getPasswordPolicyError(password);
+    if(passwordError){setError(passwordError);return;}
     try{
       await signUp({full_name:name.trim(),email:email.trim(),password,role:"doctor",specialization:specialization.trim(),phone:phone.trim(),designation,degree:degree.trim(),hospital_name:hospital.trim(),bmdc_registration:bmdc.trim()});
       setSuccess("Your doctor registration has been submitted successfully. Your account is awaiting administrator approval.");
@@ -845,7 +851,13 @@ function DoctorAuthContent({
           <div><Label htmlFor="doctor-password">Password</Label><div className="flex gap-2"><Input id="doctor-password" type={showPassword?"text":"password"} value={password} onChange={(e)=>setPassword(e.target.value)} autoComplete="current-password"/><Button type="button" variant="outline" onClick={()=>setShowPassword(v=>!v)}>{showPassword?"Hide":"Show"}</Button></div></div>
           {(error||authError)&&<p className="text-sm text-destructive">{error||authError}</p>}
           <Button type="submit" className="h-11 w-full" disabled={isLoggingIn}>{isLoggingIn?"Signing in…":"Doctor Sign In"}</Button>
-          <button type="button" className="w-full text-center text-sm text-primary" onClick={()=>setError("Password reset is not configured yet. Please contact the administrator.")}>Forgot password?</button>
+          <button
+            type="button"
+            className="w-full text-center text-sm text-primary underline"
+            onClick={onForgotPassword}
+          >
+            Forgot Password?
+          </button>
         </form>
       </TabsContent>
       <TabsContent value="signup">
@@ -866,8 +878,10 @@ function DoctorAuthContent({
 
 function StaffAuthContent({
   onBeforeSignIn,
+  onForgotPassword,
 }: {
   onBeforeSignIn?: () => Promise<void>;
+  onForgotPassword?: () => void;
 }) {
   const { signIn, signUp, isLoggingIn, authError } = useEmailAuth();
 
@@ -909,8 +923,10 @@ function StaffAuthContent({
     if (!suName.trim()) errs.name = "Full name is required.";
     if (!suEmail.trim()) errs.email = "Email is required.";
     if (!suPassword) errs.password = "Password is required.";
-    else if (suPassword.length < 12)
-      errs.password = "Password must be at least 12 characters.";
+    else {
+      const passwordError = getPasswordPolicyError(suPassword);
+      if (passwordError) errs.password = passwordError;
+    }
     if (suPassword !== suConfirm) errs.confirm = "Passwords do not match.";
     if (Object.keys(errs).length > 0) {
       setSuErrors(errs);
@@ -1006,6 +1022,13 @@ function StaffAuthContent({
             ) : null}
             {isLoggingIn ? "Signing in..." : "Sign In"}
           </Button>
+          <button
+            type="button"
+            className="w-full text-center text-sm text-primary underline"
+            onClick={onForgotPassword}
+          >
+            Forgot Password?
+          </button>
         </form>
       </TabsContent>
       <TabsContent value="signup">
@@ -1184,8 +1207,10 @@ function StaffAuthContent({
 
 function PatientAuthContent({
   onBeforeSignIn,
+  onForgotPassword,
 }: {
   onBeforeSignIn?: () => Promise<void>;
+  onForgotPassword?: () => void;
 }) {
   const { patientSignIn, patientSignUp, isLoggingIn, authError } =
     useEmailAuth();
@@ -1231,8 +1256,9 @@ function PatientAuthContent({
       setSuError("Phone number is required.");
       return;
     }
-    if (!suPassword || suPassword.length < 6) {
-      setSuError("Password must be at least 6 characters.");
+    const passwordError = getPasswordPolicyError(suPassword);
+    if (passwordError) {
+      setSuError(passwordError);
       return;
     }
     if (suPassword !== suConfirm) {
@@ -1312,6 +1338,13 @@ function PatientAuthContent({
             ) : null}
             {isLoggingIn ? "Signing in..." : "Login"}
           </Button>
+          <button
+            type="button"
+            className="w-full text-center text-sm text-primary underline"
+            onClick={onForgotPassword}
+          >
+            Forgot Password?
+          </button>
           <p className="text-center text-sm text-muted-foreground pt-1">
             Don&apos;t have an account?{" "}
             <button
@@ -1375,9 +1408,10 @@ function PatientAuthContent({
               <Label>Password *</Label>
               <Input
                 type="password"
-                placeholder="Min. 6 chars"
+                placeholder="Min. 12 chars"
                 value={suPassword}
                 onChange={(e) => setSuPassword(e.target.value)}
+                minLength={12}
                 data-ocid="patient_auth.signup.input"
               />
             </div>
@@ -1388,6 +1422,7 @@ function PatientAuthContent({
                 placeholder="Repeat"
                 value={suConfirm}
                 onChange={(e) => setSuConfirm(e.target.value)}
+                minLength={12}
                 data-ocid="patient_auth.signup.input"
               />
             </div>
@@ -1980,6 +2015,29 @@ function AppRoot() {
   const [adminError, setAdminError] = useState("");
   const [pendingCount, setPendingCount] = useState(0);
   const [authTab, setAuthTab] = useState("staff");
+  const [showPasswordRecovery, setShowPasswordRecovery] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const loginPortal = params.get("login");
+    if (
+      loginPortal !== "doctor" &&
+      loginPortal !== "staff" &&
+      loginPortal !== "patient"
+    ) {
+      return;
+    }
+
+    setAuthTab(loginPortal);
+    setShowAuthModal(true);
+    params.delete("login");
+    const query = params.toString();
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, []);
 
   // ── Data refresh setup ────────────────────────────────────────────────────────
   const queryClient = useQueryClient();
@@ -2653,16 +2711,27 @@ function AppRoot() {
         />
 
         {/* Staff/Patient Login Dialog */}
-        <Dialog open={showAuthModal} onOpenChange={setShowAuthModal}>
+        <Dialog
+          open={showAuthModal}
+          onOpenChange={(open) => {
+            setShowAuthModal(open);
+            if (!open) setShowPasswordRecovery(false);
+          }}
+        >
           <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
             <DialogHeader className="sr-only">
               <DialogTitle>Staff, Patient, and Student Portals</DialogTitle>
             </DialogHeader>
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3 }}
-            >
+            {showPasswordRecovery ? (
+              <PasswordRecoveryRequest
+                onBack={() => setShowPasswordRecovery(false)}
+              />
+            ) : (
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3 }}
+              >
               <div className="text-center mb-5">
                 <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-primary/10 mb-3">
                   <Stethoscope className="w-7 h-7 text-primary" />
@@ -2708,6 +2777,7 @@ function AppRoot() {
                 <TabsContent value="doctor">
                   <DoctorAuthContent
                     onBeforeSignIn={isContentAdmin ? adminLogoutFn : undefined}
+                    onForgotPassword={() => setShowPasswordRecovery(true)}
                   />
                 </TabsContent>
                 <TabsContent value="staff">
@@ -2715,6 +2785,7 @@ function AppRoot() {
                     onBeforeSignIn={
                       isContentAdmin ? adminLogoutFn : undefined
                     }
+                    onForgotPassword={() => setShowPasswordRecovery(true)}
                   />
                 </TabsContent>
                 <TabsContent value="patient">
@@ -2722,6 +2793,7 @@ function AppRoot() {
                     onBeforeSignIn={
                       isContentAdmin ? adminLogoutFn : undefined
                     }
+                    onForgotPassword={() => setShowPasswordRecovery(true)}
                   />
                 </TabsContent>
                 <TabsContent value="student">
@@ -2736,7 +2808,8 @@ function AppRoot() {
                   />
                 </TabsContent>
               </Tabs>
-            </motion.div>
+              </motion.div>
+            )}
           </DialogContent>
         </Dialog>
 
@@ -2946,6 +3019,13 @@ function PatientPortalView({
 }
 
 export default function App() {
+  if (
+    typeof window !== "undefined" &&
+    window.location.pathname === "/reset-password"
+  ) {
+    return <PasswordResetPage />;
+  }
+
   return (
     <LanguageProvider>
       <EmailAuthProvider>
