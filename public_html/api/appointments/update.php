@@ -25,7 +25,7 @@ try {
     $db = Database::getInstance();
     $db->beginTransaction();
 
-    $existingStmt = $db->prepare('SELECT patient_id, status FROM appointments WHERE id = :id FOR UPDATE');
+    $existingStmt = $db->prepare('SELECT * FROM appointments WHERE id = :id FOR UPDATE');
     $existingStmt->execute([':id' => $id]);
     $existing = $existingStmt->fetch();
     if (!$existing) {
@@ -37,13 +37,60 @@ try {
     if (!empty($input['patient_id'])) {
         requirePatientScope($user, (int) $input['patient_id']);
     }
+
+    if (isset($input['status'])) {
+        $oldStatus = (string) ($existing['status'] ?? 'scheduled');
+        $newStatus = (string) $input['status'];
+        $terminalStatuses = ['completed', 'cancelled', 'no_show'];
+        if (in_array($oldStatus, $terminalStatuses, true) && $oldStatus !== $newStatus) {
+            errorResponse('A terminal appointment status cannot be changed directly.', 409);
+        }
+
+        $effectiveDate = isset($input['appointment_date']) ? (string) $input['appointment_date'] : (string) ($existing['appointment_date'] ?? '');
+        $effectiveTime = array_key_exists('appointment_time', $input) ? (string) $input['appointment_time'] : (string) ($existing['appointment_time'] ?? '');
+        $effectiveDoctor = array_key_exists('doctor_id', $input) ? (int) $input['doctor_id'] : (int) ($existing['doctor_id'] ?? 0);
+        if ($effectiveDoctor > 0 && $effectiveTime !== '' && ($effectiveDate !== '' || isset($input['appointment_date']))) {
+            $conflict = $db->prepare(
+                'SELECT id FROM appointments
+                 WHERE id<>:id AND appointment_date=:date AND doctor_id=:doctor_id
+                   AND appointment_time=:time
+                   AND status NOT IN (\'cancelled\', \'no_show\', \'completed\')
+                 LIMIT 1'
+            );
+            $conflict->execute([
+                ':id' => $id,
+                ':date' => $effectiveDate,
+                ':doctor_id' => $effectiveDoctor,
+                ':time' => $effectiveTime,
+            ]);
+            if ($conflict->fetchColumn()) {
+                errorResponse('This doctor already has an appointment at the selected time.', 409);
+            }
+        }
+        if ($newStatus === 'cancelled' && !hasPermission($user, 'cancel_appointment')
+            && !hasPermission($user, 'manage_appointments')) {
+            errorResponse('You do not have permission to cancel appointments.', 403);
+        }
+        if ($newStatus === 'confirmed' && !hasPermission($user, 'confirm_appointment')
+            && !hasPermission($user, 'manage_appointments')) {
+            errorResponse('You do not have permission to confirm appointments.', 403);
+        }
+        if ($newStatus === 'rescheduled' && !hasPermission($user, 'reschedule_appointment')
+            && !hasPermission($user, 'manage_appointments')) {
+            errorResponse('You do not have permission to reschedule appointments.', 403);
+        }
+    }
     
     $updates = [];
     $params = [':id' => $id];
     
     // Validate status if provided
     if (isset($input['status'])) {
-        $allowedStatuses = ['scheduled', 'confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled', 'no_show'];
+        $allowedStatuses = [
+            'requested', 'scheduled', 'pending_confirmation', 'confirmed',
+            'checked_in', 'waiting', 'in_progress', 'completed', 'cancelled',
+            'no_show', 'rescheduled',
+        ];
         if (!in_array($input['status'], $allowedStatuses)) {
             errorResponse('Invalid appointment status. Allowed: ' . implode(', ', $allowedStatuses), 400);
         }
@@ -51,6 +98,8 @@ try {
     
     $allowedFields = [
         'status' => 'status',
+        'appointment_date' => 'appointment_date',
+        'doctor_id' => 'doctor_id',
         'appointment_time' => 'appointment_time',
         'chief_complaint' => 'chief_complaint',
         'notes' => 'notes',
@@ -58,11 +107,16 @@ try {
         'patient_name' => 'patient_name',
         'patient_phone' => 'patient_phone',
         'serial_number' => 'serial_number',
+        'cancellation_reason' => 'cancellation_reason',
     ];
     
     // Validate status value if provided
     if (isset($input['status'])) {
-        $allowedStatuses = ['scheduled', 'confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled', 'no_show'];
+        $allowedStatuses = [
+            'requested', 'scheduled', 'pending_confirmation', 'confirmed',
+            'checked_in', 'waiting', 'in_progress', 'completed', 'cancelled',
+            'no_show', 'rescheduled',
+        ];
         if (!in_array($input['status'], $allowedStatuses)) {
             errorResponse('Invalid appointment status. Allowed: ' . implode(', ', $allowedStatuses), 400);
         }
@@ -72,6 +126,17 @@ try {
         if (isset($input[$inputKey])) {
             $updates[] = "$dbField = :$dbField";
             $params[":$dbField"] = $input[$inputKey];
+        }
+    }
+
+    if (isset($input['status']) && $input['status'] === 'confirmed') {
+        $updates[] = 'confirmed_at = NOW()';
+    }
+    if (isset($input['status']) && $input['status'] === 'cancelled') {
+        $updates[] = 'cancelled_at = NOW()';
+        if (!isset($input['cancellation_reason'])) {
+            $params[':cancellation_reason'] = 'Cancelled by authorized staff';
+            $updates[] = 'cancellation_reason = :cancellation_reason';
         }
     }
     

@@ -20,9 +20,9 @@ if (!empty($input['patient_id'])) {
     requirePatientScope($user, (int) $input['patient_id']);
 }
 
-$missing = validateRequired($input, ['appointment_date']);
+$missing = validateRequired($input, ['appointment_date', 'patient_id']);
 if ($missing) {
-    errorResponse('Missing required fields: appointment_date', 400, ['missing_fields' => $missing]);
+    errorResponse('Missing required appointment fields.', 400, ['missing_fields' => $missing]);
 }
 
 // Validate appointment type
@@ -57,6 +57,25 @@ try {
     // Generate serial number for the day
     $date = $input['appointment_date'];
     $doctorId = isset($input['doctor_id']) ? (int)$input['doctor_id'] : null;
+
+    if ($doctorId && $input['appointment_time'] ?? null) {
+        $time = (string) $input['appointment_time'];
+        $conflict = $db->prepare(
+            'SELECT id FROM appointments
+             WHERE appointment_date=:date AND doctor_id=:doctor_id
+               AND appointment_time=:time
+               AND status NOT IN (\'cancelled\', \'no_show\', \'completed\')
+             LIMIT 1'
+        );
+        $conflict->execute([
+            ':date' => $date,
+            ':doctor_id' => $doctorId,
+            ':time' => $time,
+        ]);
+        if ($conflict->fetchColumn()) {
+            throw new InvalidArgumentException('This doctor already has an appointment at the selected time.');
+        }
+    }
     
     // Lock the doctor's queue when assigning a serial number.
     $serialSql = 'SELECT COALESCE(MAX(serial_number), 0) + 1 as next_serial FROM appointments WHERE appointment_date = :date';
@@ -67,7 +86,7 @@ try {
     } else {
         $serialSql .= ' AND doctor_id IS NULL';
     }
-    $serialStmt = $db->prepare($serialSql);
+    $serialStmt = $db->prepare($serialSql . ' FOR UPDATE');
     $serialStmt->execute($serialParams);
     $serialNumber = (int)$serialStmt->fetch()['next_serial'];
     
@@ -117,6 +136,9 @@ try {
         'request_number' => $requestNumber,
     ], 'Appointment created successfully');
     
+} catch (InvalidArgumentException $e) {
+    if (isset($db) && $db->inTransaction()) $db->rollBack();
+    errorResponse($e->getMessage(), 409);
 } catch (\Throwable $e) {
     if (isset($db) && $db->inTransaction()) {
         $db->rollBack();

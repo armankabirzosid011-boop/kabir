@@ -35,23 +35,19 @@ import { useEmailAuth } from "../hooks/useEmailAuth";
 import { useOnlineStatus } from "../hooks/useOnlineStatus";
 import {
   getDoctorEmail,
-  loadFromAllDoctorKeys,
-  loadFromStorage,
-  saveToStorage,
-  storageKey,
   useCreateClinicalNote,
   useCreateObservation,
   useCreateOrder,
   useGetAlertsByPatient,
+  useGetVitalsByPatient,
 } from "../hooks/useQueries";
 import { useRolePermissions } from "../hooks/useRolePermissions";
 import {
   type VitalAlertResult,
-  checkVitalAlerts,
 } from "../lib/clinicalIntelligence";
 import { isConsultantType } from "../types";
 import type { ClinicalAlert, Patient, StaffRole } from "../types";
-import { storage } from "../lib/storageAdapter";
+import { useWardRoundPatients } from "../hooks/useWardRound";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -87,18 +83,8 @@ export type NoteState =
   | "finalized"
   | "quick_review";
 
-const NOTE_STATE_KEY = (patientId: string, date: string) =>
-  `note_state_${patientId}_${date}`;
-
 function loadNoteState(patientId: string, date: string): NoteState {
-  try {
-    return (
-      (storage.getItem(NOTE_STATE_KEY(patientId, date)) as NoteState) ??
-      "none"
-    );
-  } catch {
-    return "none";
-  }
+  return "none";
 }
 
 export function saveNoteState(
@@ -106,9 +92,9 @@ export function saveNoteState(
   date: string,
   state: NoteState,
 ) {
-  try {
-    storage.setItem(NOTE_STATE_KEY(patientId, date), state);
-  } catch {}
+  void patientId;
+  void date;
+  void state;
 }
 
 // ── Completion Badge ──────────────────────────────────────────────────────────
@@ -544,17 +530,12 @@ interface ChecklistEntry {
 type WardChecklist = Record<string, ChecklistEntry>;
 
 function loadChecklist(date: string): WardChecklist {
-  try {
-    const raw = storage.getItem(`wardRoundChecklist_${date}`);
-    return raw ? (JSON.parse(raw) as WardChecklist) : {};
-  } catch {
-    return {};
-  }
+  void date;
+  return {};
 }
 function saveChecklist(date: string, data: WardChecklist) {
-  try {
-    storage.setItem(`wardRoundChecklist_${date}`, JSON.stringify(data));
-  } catch {}
+  void date;
+  void data;
 }
 
 export function PreRoundChecklist({
@@ -936,6 +917,7 @@ function NursePatientCard({
     intervention: "",
     response: "",
   });
+  const createClinicalNote = useCreateClinicalNote();
   const age = getAge(patient.dateOfBirth);
 
   return (
@@ -1026,24 +1008,27 @@ function NursePatientCard({
           <Button
             size="sm"
             className="w-full bg-rose-600 hover:bg-rose-700 text-xs"
-            onClick={() => {
+            onClick={async () => {
               if (!nurseNote.observation.trim()) {
                 toast.error("Observation is required");
                 return;
               }
-              const key = `nursing_notes_${String(patient.id)}_${format(new Date(), "yyyy-MM-dd")}`;
-              const existing = JSON.parse(
-                storage.getItem(key) ?? "[]",
-              ) as unknown[];
-              storage.setItem(
-                key,
-                JSON.stringify([
-                  ...existing,
-                  { ...nurseNote, timestamp: new Date().toISOString() },
-                ]),
-              );
-              setNurseNote({ observation: "", intervention: "", response: "" });
-              toast.success("Nursing note saved");
+              try {
+                await createClinicalNote.mutateAsync({
+                  patientId: Number(patient.id),
+                  noteData: {
+                    note_type: "nursing",
+                    subjective: nurseNote.observation,
+                    objective: nurseNote.intervention,
+                    assessment: null,
+                    plan: nurseNote.response,
+                  },
+                });
+                setNurseNote({ observation: "", intervention: "", response: "" });
+                toast.success("Nursing note saved");
+              } catch (error) {
+                toast.error(error instanceof Error ? error.message : "Could not save nursing note.");
+              }
             }}
             data-ocid="ward_round.nurse.save_note_button"
           >
@@ -1149,33 +1134,17 @@ function WardPatientCard({
   const isConsultant =
     isConsultantType(role) || role === "admin" || role === "registrar";
 
-  // Load latest vitals from storage
-  const vitals = useMemo(() => {
-    const email = getDoctorEmail();
-    let bp = "";
-    let pulse = "";
-    let spo2 = "";
-    let temp = "";
-    for (let i = 0; i < storage.length; i++) {
-      const k = storage.key(i);
-      if (k?.startsWith("visit_form_data_") && k.endsWith(`_${email}`)) {
-        try {
-          const raw = storage.getItem(k);
-          if (!raw) continue;
-          const parsed = JSON.parse(raw);
-          if (String(parsed.patientId) !== String(patient.id)) continue;
-          const vs = parsed.vitalSigns as Record<string, string> | undefined;
-          if (vs) {
-            bp = vs.bloodPressure ?? bp;
-            pulse = vs.pulse ?? pulse;
-            spo2 = vs.oxygenSaturation ?? spo2;
-            temp = vs.temperature ?? temp;
-          }
-        } catch {}
-      }
-    }
-    return { bp, pulse, spo2, temp };
-  }, [patient.id]);
+  const { data: patientVitals = [] } = useGetVitalsByPatient(Number(patient.id));
+  const latestVital = patientVitals[0] as Record<string, unknown> | undefined;
+  const vitals = {
+    bp:
+      latestVital?.blood_pressure_systolic && latestVital?.blood_pressure_diastolic
+        ? `${latestVital.blood_pressure_systolic}/${latestVital.blood_pressure_diastolic}`
+        : "",
+    pulse: latestVital?.pulse ? String(latestVital.pulse) : "",
+    spo2: latestVital?.oxygen_saturation ? String(latestVital.oxygen_saturation) : "",
+    temp: latestVital?.temperature ? String(latestVital.temperature) : "",
+  };
 
   return (
     <div
@@ -1331,19 +1300,28 @@ export default function WardRound() {
     null,
   );
 
-  // Load admitted patients
+  const wardRoundPatients = useWardRoundPatients();
   const allPatients = useMemo(() => {
-    const email = getDoctorEmail();
-    const primary = loadFromStorage<Patient>(`patients_${email}`);
-    const all =
-      primary.length > 0 ? primary : loadFromAllDoctorKeys<Patient>("patients");
-    return all.filter(
-      (p) =>
-        p.isAdmitted === true ||
-        p.patientType === "admitted" ||
-        p.patientType === "indoor",
-    );
-  }, []);
+    return (wardRoundPatients.data?.patients ?? []).map((row) => ({
+      id: row.patient_id,
+      fullName: row.full_name,
+      nameBn: row.name_bn ?? undefined,
+      dateOfBirth: row.date_of_birth ?? undefined,
+      gender: row.gender,
+      registerNumber: row.register_number ?? undefined,
+      bloodGroup: row.blood_group ?? undefined,
+      allergies: row.allergies as never[],
+      chronicConditions: row.chronic_conditions as never[],
+      isAdmitted: true,
+      patientType: "admitted",
+      status: "Admitted",
+      bedNumber: row.bed_number ?? undefined,
+      ward: row.ward ?? undefined,
+      department: row.department ?? undefined,
+      admittedOn: row.admission_date,
+      consultantAssignment: row.admitting_doctor_name ?? undefined,
+    } as Patient));
+  }, [wardRoundPatients.data]);
 
   // Load note states for today
   useEffect(() => {
@@ -1357,36 +1335,8 @@ export default function WardRound() {
   // Get vital alerts for each patient
   const vitalAlertsMap = useMemo(() => {
     const map: Record<string, VitalAlertResult[]> = {};
-    const email = getDoctorEmail();
     for (const p of allPatients) {
-      let bp = "";
-      let pulse = "";
-      let spo2 = "";
-      let temp = "";
-      for (let i = 0; i < storage.length; i++) {
-        const k = storage.key(i);
-        if (k?.startsWith("visit_form_data_") && k.endsWith(`_${email}`)) {
-          try {
-            const raw = storage.getItem(k);
-            if (!raw) continue;
-            const parsed = JSON.parse(raw);
-            if (String(parsed.patientId) !== String(p.id)) continue;
-            const vs = parsed.vitalSigns as Record<string, string> | undefined;
-            if (vs) {
-              bp = vs.bloodPressure ?? bp;
-              pulse = vs.pulse ?? pulse;
-              spo2 = vs.oxygenSaturation ?? spo2;
-              temp = vs.temperature ?? temp;
-            }
-          } catch {}
-        }
-      }
-      map[String(p.id)] = checkVitalAlerts({
-        bloodPressure: bp,
-        pulse,
-        oxygenSaturation: spo2,
-        temperature: temp,
-      });
+      map[String(p.id)] = [];
     }
     return map;
   }, [allPatients]);
@@ -1448,6 +1398,32 @@ export default function WardRound() {
   ];
 
   // ── Empty State ──────────────────────────────────────────────────────────────
+  if (wardRoundPatients.isLoading) {
+    return (
+      <div className="flex min-h-64 items-center justify-center p-6" role="status">
+        <Loader2 className="mr-2 size-5 animate-spin" />
+        Loading admitted patients…
+      </div>
+    );
+  }
+  if (wardRoundPatients.isError) {
+    return (
+      <div className="mx-auto max-w-xl p-6">
+        <div className="rounded-lg border border-destructive/30 p-4 text-sm">
+          Unable to load active admissions. No clinical data is shown.
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="ml-3"
+            onClick={() => void wardRoundPatients.refetch()}
+          >
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
   if (allPatients.length === 0) {
     return (
       <div

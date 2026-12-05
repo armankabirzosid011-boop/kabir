@@ -83,6 +83,7 @@ const PublicClassroomPage = lazy(() => import("./pages/PublicClassroomPage"));
 const ClassroomManagementPage = lazy(() => import("./pages/admin/ClassroomManagementPage"));
 const CvManagementPage = lazy(() => import("./pages/admin/CvManagementPage"));
 const AdminManagementPage = lazy(() => import("./pages/admin/AdminManagementPage"));
+const NavigationManagementPage = lazy(() => import("./pages/admin/NavigationManagementPage"));
 const DoctorProfileManagementPage = lazy(() => import("./pages/admin/DoctorProfileManagementPage"));
 const MedicalCalculatorsPage = lazy(() => import("./pages/MedicalCalculators"));
 const ContentAdminDashboardPage = lazy(
@@ -140,6 +141,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/Admin/Roles": "Roles & Permissions",
   "/Admin/Audit": "Audit Logs",
   "/Admin/Settings": "System Settings",
+  "/Admin/Navigation": "Navigation Management",
 };
 
 function RootLayoutComponent() {
@@ -284,6 +286,15 @@ const adminSettingsRoute = createRoute({
     </AdminSectionPage>
   ),
 });
+const adminNavigationRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Admin/Navigation",
+  component: () => (
+    <AdminSectionPage section="navigation">
+      <NavigationManagementPage />
+    </AdminSectionPage>
+  ),
+});
 const dashboardRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/Dashboard",
@@ -420,6 +431,7 @@ const routeTree = rootRoute.addChildren([
   adminRolesRoute,
   adminAuditRoute,
   adminSettingsRoute,
+  adminNavigationRoute,
   appointmentsRoute,
   auditLogRoute,
   wardRoundRoute,

@@ -50,6 +50,21 @@ if ($email && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
 
 try {
     $db = Database::getInstance();
+
+    $reusePatientId = (int) ($input['reusePatientId'] ?? $input['reuse_patient_id'] ?? 0);
+    if ($reusePatientId > 0) {
+        requirePermission('register_patient');
+        $existingStmt = $db->prepare('SELECT * FROM patients WHERE id=:id LIMIT 1');
+        $existingStmt->execute([':id' => $reusePatientId]);
+        $existingPatient = $existingStmt->fetch();
+        if (!$existingPatient) {
+            errorResponse('The selected existing patient was not found.', 404);
+        }
+        logAudit($user['id'], $reusePatientId, 'reuse', 'patient', $reusePatientId, null, [
+            'source' => sanitizeString((string) ($input['registrationSource'] ?? $input['registration_source'] ?? 'staff')),
+        ]);
+        successResponse($existingPatient, 'Existing patient identity reused');
+    }
     
     // Check for duplicate phone
     if ($phone) {

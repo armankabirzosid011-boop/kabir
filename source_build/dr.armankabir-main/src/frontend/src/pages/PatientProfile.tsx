@@ -113,6 +113,7 @@ import {
   useUpdatePatient,
 } from "../hooks/useQueries";
 import { useRolePermissions } from "../hooks/useRolePermissions";
+import { usePatientSummary } from "../hooks/usePatientSummary";
 import {
   analyzeVitalTrends,
   checkVitalAlerts,
@@ -914,6 +915,7 @@ export default function PatientProfile() {
         }
       })()
     : null;
+  const patientSummary = usePatientSummary(patientId);
 
   const [showEditForm, setShowEditForm] = useState(false);
   const [showVisitForm, setShowVisitForm] = useState(false);

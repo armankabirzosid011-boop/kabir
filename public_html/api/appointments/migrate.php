@@ -91,4 +91,15 @@ if ((int) $requestIndex === 0) {
     $db->exec('CREATE UNIQUE INDEX ux_appointments_request_number ON appointments (request_number)');
 }
 
+$serialIndex = $db->query(
+    'SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS '
+    . 'WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'appointments\' AND INDEX_NAME = \'ix_appointments_doctor_date_serial\''
+)->fetchColumn();
+if ((int) $serialIndex === 0) {
+    $db->exec(
+        'CREATE INDEX ix_appointments_doctor_date_serial '
+        . 'ON appointments (doctor_id, appointment_date, serial_number)'
+    );
+}
+
 successResponse(['added_columns' => $added], 'Central appointment migration completed');

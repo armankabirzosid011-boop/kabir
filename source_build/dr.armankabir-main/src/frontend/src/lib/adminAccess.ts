@@ -13,7 +13,8 @@ export type AdminSection =
 	| "roles"
 	| "audit"
 	| "settings"
-	| "administration";
+	| "administration"
+	| "navigation";
 
 export type AdminPrincipal = "content-admin" | "system-admin" | "other";
 
@@ -53,6 +54,7 @@ const adminSectionByPath: Record<string, AdminSection> = {
 	"/Admin/Roles": "roles",
 	"/Admin/Audit": "audit",
 	"/Admin/Settings": "settings",
+	"/Admin/Navigation": "navigation",
 };
 
 const contentAdminPaths = new Set([

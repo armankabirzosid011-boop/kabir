@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/sidebar";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
 import { useEmailAuth } from "@/hooks/useEmailAuth";
-import { useRolePermissions } from "@/hooks/useRolePermissions";
+import { useNavigation } from "@/hooks/useNavigation";
 import { type AdminSection, canAccessAdminSection } from "@/lib/adminAccess";
 import type { StaffRole } from "@/types";
 import { Link, useRouterState } from "@tanstack/react-router";
@@ -43,6 +43,8 @@ import {
 	Users,
 	Wallet,
 	X,
+	AlertCircle,
+	RefreshCw,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -80,15 +82,8 @@ type AppRoute =
 	| "/Admin/Archive"
 	| "/Admin/Roles"
 	| "/Admin/Audit"
+	| "/Admin/Navigation"
 	| "/Admin/Settings";
-
-type NavigationItem = {
-	title: string;
-	to: AppRoute;
-	icon: typeof LayoutDashboard;
-	visible: boolean;
-	activePaths?: readonly string[];
-};
 
 function roleTitle(role: StaffRole) {
 	return role
@@ -97,162 +92,42 @@ function roleTitle(role: StaffRole) {
 		.join(" ");
 }
 
+const NAVIGATION_ICON_REGISTRY = {
+	"layout-dashboard": LayoutDashboard,
+	users: Users,
+	"calendar-days": CalendarDays,
+	activity: Activity,
+	"bed-double": BedDouble,
+	"clipboard-list": ClipboardList,
+	"file-text": FileText,
+	"flask-conical": FlaskConical,
+	wallet: Wallet,
+	"credit-card": CreditCard,
+	receipt: Receipt,
+	"shield-check": ShieldCheck,
+	stethoscope: Stethoscope,
+	settings: Settings,
+	calculator: Calculator,
+	"graduation-cap": GraduationCap,
+	video: FileText,
+	lock: LockKeyhole,
+	"log-out": LogOut,
+	globe2: Globe2,
+	megaphone: Megaphone,
+	"panel-bottom": PanelBottom,
+	upload: Upload,
+	archive: Archive,
+} as const;
+
 function SidebarNavigation() {
 	const { currentDoctor, signOut } = useEmailAuth();
-	const permissions = useRolePermissions();
+	const navigation = useNavigation();
 	const { isMobile, setOpenMobile } = useSidebar();
 	const pathname = useRouterState({
 		select: (state) => state.location.pathname,
 	});
 	const [isSigningOut, setIsSigningOut] = useState(false);
 	const role = currentDoctor?.role ?? "staff";
-	const isAdmin = role === "admin";
-	const canManageBilling = isAdmin || permissions.canManageBilling;
-
-	const items: NavigationItem[] = [
-		{
-			title: "Dashboard",
-			to: "/Dashboard",
-			icon: LayoutDashboard,
-			visible: true,
-			activePaths: ["/", "/Dashboard"],
-		},
-		{
-			title: "Patients",
-			to: "/Patients",
-			icon: Users,
-			visible:
-				permissions.canRegisterPatients ||
-				permissions.canViewAllPatients ||
-				permissions.canViewAllAdmittedPatients ||
-				permissions.canViewDepartmentPatients ||
-				permissions.isClinical,
-		},
-		{
-			title: "Appointments",
-			to: "/Appointments",
-			icon: CalendarDays,
-			visible: permissions.canAccessOutpatient,
-		},
-		{
-			title: "Ward Round",
-			to: "/WardRound",
-			icon: Activity,
-			visible: permissions.isClinical,
-		},
-		{
-			title: "Bed Management",
-			to: "/BedManagement",
-			icon: BedDouble,
-			visible: permissions.canManageBeds || permissions.canEditBedAssignment,
-		},
-		{
-			title: "Clinical Records",
-			to: "/PatientProfile",
-			icon: ClipboardList,
-			visible:
-				permissions.canEditClinical ||
-				permissions.canEditClinicalNotes ||
-				permissions.canViewAllPatients,
-			activePaths: ["/PatientProfile", "/Visit"],
-		},
-		{
-			title: "Prescriptions",
-			to: "/EmergencyPrescription",
-			icon: FileText,
-			visible:
-				permissions.canPrescribe ||
-				permissions.canAdministerMeds ||
-				permissions.canCreateDraftOnly,
-			activePaths: ["/EmergencyPrescription"],
-		},
-		{
-			title: "Investigations",
-			to: "/InvestigationPayment",
-			icon: FlaskConical,
-			visible:
-				permissions.canCreateOrder ||
-				permissions.canCompleteOrder ||
-				canManageBilling,
-		},
-		{
-			title: "Payments",
-			to: "/OutstandingBalances",
-			icon: Wallet,
-			visible: canManageBilling,
-		},
-		{
-			title: "Appointment Payment",
-			to: "/AppointmentPayment",
-			icon: CreditCard,
-			visible: canManageBilling,
-		},
-		{
-			title: "Procedure Payment",
-			to: "/ProcedurePayment",
-			icon: Receipt,
-			visible: canManageBilling,
-		},
-		{
-			title: "Other Payments",
-			to: "/OtherPayment",
-			icon: Receipt,
-			visible: canManageBilling,
-		},
-		{
-			title: "Total Income",
-			to: "/TotalIncome",
-			icon: Wallet,
-			visible: canManageBilling,
-		},
-		{
-			title: "Staff",
-			to: "/Staff",
-			icon: Stethoscope,
-			visible: isAdmin || role === "consultant_doctor",
-		},
-		{
-			title: "Audit Log",
-			to: "/AuditLog",
-			icon: ShieldCheck,
-			visible: isAdmin || permissions.canViewAuditTrail,
-		},
-		{
-			title: "Registrar Dashboard",
-			to: "/RegistrarDashboard",
-			icon: Users,
-			visible:
-				permissions.canViewAllAdmittedPatients ||
-				permissions.canViewDepartmentPatients,
-		},
-		{
-			title: "Settings",
-			to: "/Settings",
-			icon: Settings,
-			visible: isAdmin,
-		},
-		{
-			title: "Medical Calculators",
-			to: "/MedicalCalculators",
-			icon: Calculator,
-			visible: true,
-		},
-	];
-
-	const sections = [
-		{
-			title: "Workspace",
-			items: items.slice(0, 9),
-		},
-		{
-			title: "Health Tools",
-			items: items.filter((item) => item.to === "/MedicalCalculators"),
-		},
-		{
-			title: "Administration",
-			items: items.slice(9).filter((item) => item.to !== "/MedicalCalculators"),
-		},
-	];
 
 	const handleSignOut = async () => {
 		setIsSigningOut(true);
@@ -296,52 +171,72 @@ function SidebarNavigation() {
 				</button>
 			</SidebarHeader>
 			<SidebarContent className="px-2 py-2">
-				{sections.map((section) => {
-					const visibleItems = section.items.filter((item) => item.visible);
-					if (visibleItems.length === 0) return null;
+				{navigation.isLoading ? (
+					<div className="space-y-3 px-2 py-3" role="status" aria-label="Loading navigation">
+						{[1, 2, 3].map((row) => (
+							<div key={row} className="h-8 animate-pulse rounded-md bg-sidebar-accent" />
+						))}
+					</div>
+				) : navigation.isError ? (
+					<div className="m-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-xs">
+						<div className="flex items-center gap-2 font-medium text-destructive">
+							<AlertCircle className="size-4" aria-hidden="true" />
+							Navigation unavailable
+						</div>
+						<button
+							type="button"
+							className="mt-3 inline-flex items-center gap-1 rounded-md border px-2 py-1"
+							onClick={() => void navigation.refetch()}
+						>
+							<RefreshCw className="size-3" aria-hidden="true" />
+							Retry
+						</button>
+					</div>
+				) : (
+					navigation.data?.sections.map((section) => (
+						section.items.length > 0 ? (
+							<SidebarGroup key={section.key} className="py-1">
+								<SidebarGroupLabel className="group-data-[collapsible=icon]:hidden">
+									{section.label}
+								</SidebarGroupLabel>
+								<SidebarGroupContent>
+									<SidebarMenu>
+										{section.items.map((item) => {
+											const Icon =
+												NAVIGATION_ICON_REGISTRY[
+													item.icon as keyof typeof NAVIGATION_ICON_REGISTRY
+												] ?? LayoutDashboard;
+											const isActive =
+												pathname === item.route ||
+												(item.route === "/PatientProfile" && pathname === "/Visit");
 
-					return (
-						<SidebarGroup key={section.title} className="py-1">
-							<SidebarGroupLabel className="group-data-[collapsible=icon]:hidden">
-								{section.title}
-							</SidebarGroupLabel>
-							<SidebarGroupContent>
-								<SidebarMenu>
-									{visibleItems.map((item) => {
-										const Icon = item.icon;
-										const isActive = item.activePaths
-											? item.activePaths.includes(pathname)
-											: pathname === item.to;
-
-										return (
-											<SidebarMenuItem key={item.title}>
-												<SidebarMenuButton
-													asChild
-													isActive={isActive}
-													tooltip={item.title}
-												>
-													<Link
-														to={item.to}
-														aria-current={isActive ? "page" : undefined}
-														onClick={() => {
-															if (isMobile) setOpenMobile(false);
-														}}
+											return (
+												<SidebarMenuItem key={item.key}>
+													<SidebarMenuButton
+														asChild
+														isActive={isActive}
+														tooltip={item.label}
 													>
-														<Icon
-															className="size-4 shrink-0"
-															aria-hidden="true"
-														/>
-														<span>{item.title}</span>
-													</Link>
-												</SidebarMenuButton>
-											</SidebarMenuItem>
-										);
-									})}
-								</SidebarMenu>
-							</SidebarGroupContent>
-						</SidebarGroup>
-					);
-				})}
+														<Link
+															to={item.route as AppRoute}
+															aria-current={isActive ? "page" : undefined}
+															onClick={() => {
+																if (isMobile) setOpenMobile(false);
+															}}
+														>
+															<Icon className="size-4 shrink-0" aria-hidden="true" />
+															<span>{item.label}</span>
+														</Link>
+													</SidebarMenuButton>
+												</SidebarMenuItem>
+											);
+										})}
+									</SidebarMenu>
+								</SidebarGroupContent>
+							</SidebarGroup>
+						) : null
+					))
+				)}
 			</SidebarContent>
 			<SidebarFooter className="border-t border-sidebar-border p-3">
 				<div className="mb-2 min-w-0 group-data-[collapsible=icon]:hidden">
@@ -457,6 +352,12 @@ const ADMIN_NAVIGATION: AdminNavigationItem[] = [
 		title: "Administrators",
 		to: "/Admin/Administration",
 		icon: ShieldCheck,
+	},
+	{
+		section: "navigation",
+		title: "Navigation Management",
+		to: "/Admin/Navigation",
+		icon: PanelBottom,
 	},
 	{
 		section: "audit",

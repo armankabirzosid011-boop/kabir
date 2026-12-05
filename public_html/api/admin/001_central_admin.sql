@@ -75,3 +75,6 @@ INSERT IGNORE INTO admin_roles (name, slug, description, is_system) VALUES
  ('Appointment Admin','appointment_admin','Appointment scheduling and management',1),
  ('Finance Admin','finance_admin','Payment and finance management',1),
  ('Medical Education Admin','medical_education_admin','Classroom, LMS and video administration',1);
+
+INSERT IGNORE INTO admin_permissions (key_name, module_name, description) VALUES
+ ('manage_navigation', 'System', 'Manage centralized sidebar and navigation configuration');

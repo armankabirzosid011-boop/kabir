@@ -113,24 +113,8 @@ interface AppointmentEntry {
 
 // ─── Storage helpers ─────────────────────────────────────────────────────────
 
-function todayKey() {
-  return `clinic_serials_${new Date().toISOString().slice(0, 10)}`;
-}
-
 function todayStr() {
   return new Date().toISOString().slice(0, 10);
-}
-
-function loadSerials(): SerialEntry[] {
-  try {
-    return JSON.parse(storage.getItem(todayKey()) || "[]");
-  } catch {
-    return [];
-  }
-}
-
-function saveSerials(data: SerialEntry[]) {
-  storage.setItem(todayKey(), JSON.stringify(data));
 }
 
 function loadAppointments(): AppointmentEntry[] {
@@ -373,63 +357,120 @@ const apptStatusConfig: Record<
 // ─── Doctor Serial Tab ────────────────────────────────────────────────────────
 
 function DoctorSerialTab() {
-  const [serials, setSerials] = useState<SerialEntry[]>(loadSerials);
+  const [serials, setSerials] = useState<SerialEntry[]>([]);
   const [addOpen, setAddOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [form, setForm] = useState({ name: "", phone: "" });
   const { currentDoctor } = useEmailAuth();
+  const { data: patients = [] } = useGetAllPatients();
   const isDoctor = !currentDoctor || currentDoctor.role === "doctor";
+
+  useEffect(() => {
+    let active = true;
+    void appointmentService.getAll({ limit: 200, date: todayStr() })
+      .then((appointments) => {
+        if (!active) return;
+        setSerials(appointments
+          .filter((appointment) => !["cancelled", "no_show", "completed"].includes(appointment.status))
+          .map((appointment) => ({
+            id: String(appointment.id),
+            serial: appointment.serialNumber ?? 0,
+            patientName: appointment.patientName ?? "Unknown",
+            phone: appointment.patientPhone ?? "",
+            arrivalTime: appointment.appointmentTime ?? "",
+            status:
+              appointment.status === "in_progress" ? "in-progress"
+                : appointment.status === "waiting" || appointment.status === "checked_in" ? "waiting"
+                  : "waiting",
+          })));
+      })
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Could not load today's queue."));
+    return () => { active = false; };
+  }, []);
 
   const persist = (data: SerialEntry[]) => {
     setSerials(data);
-    saveSerials(data);
-    const nowServing = data.find((s) => s.status === "in-progress") || null;
-    const queue = data.filter((s) => s.status === "waiting");
-    storage.setItem(
-      "medicare_serial_queue",
-      JSON.stringify({ nowServing, queue }),
-    );
   };
 
-  function addSerial() {
+  async function addSerial() {
     if (!form.name.trim()) {
       toast.error("Patient name is required");
       return;
     }
-    const next =
-      serials.length > 0 ? Math.max(...serials.map((s) => s.serial)) + 1 : 1;
-    const entry: SerialEntry = {
-      id: uid(),
-      serial: next,
-      patientName: form.name.trim(),
-      phone: form.phone.trim(),
-      arrivalTime: nowTime(),
-      status: "waiting",
-    };
-    persist([...serials, entry]);
-    setForm({ name: "", phone: "" });
-    setAddOpen(false);
-    toast.success(`Serial #${next} added for ${entry.patientName}`);
+    const phone = form.phone.trim();
+    const patient = patients.find((item) =>
+      item.fullName.toLowerCase() === form.name.trim().toLowerCase()
+      || (phone !== "" && item.phone?.trim() === phone),
+    );
+    if (!patient) {
+      toast.error("Register or confirm the patient in the Patients module before adding a queue serial.");
+      return;
+    }
+    try {
+      const created = await appointmentService.create({
+        patientId: patient.id,
+        patientName: patient.fullName,
+        patientPhone: patient.phone ?? undefined,
+        doctorId: currentDoctor?.id ? Number(currentDoctor.id) : undefined,
+        appointmentDate: todayStr(),
+        appointmentTime: nowTime(),
+        type: "regular",
+        status: "waiting",
+      });
+      const next = created.serialNumber ?? (serials.length > 0 ? Math.max(...serials.map((s) => s.serial)) + 1 : 1);
+      const entry: SerialEntry = {
+        id: String(created.id),
+        serial: next,
+        patientName: patient.fullName,
+        phone: patient.phone ?? "",
+        arrivalTime: nowTime(),
+        status: "waiting",
+      };
+      persist([...serials, entry]);
+      setForm({ name: "", phone: "" });
+      setAddOpen(false);
+      toast.success(`Serial #${next} added for ${entry.patientName}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not add the serial.");
+    }
   }
 
-  function updateStatus(id: string, status: SerialStatus) {
+  async function updateStatus(id: string, status: SerialStatus) {
     const updated = serials.map((s) => (s.id === id ? { ...s, status } : s));
     persist(updated);
-    const entry = updated.find((s) => s.id === id);
+    const appointmentStatus = status === "in-progress" ? "in_progress"
+      : status === "done" ? "completed"
+        : "waiting";
+    try {
+      await appointmentService.update({ id: Number(id), status: appointmentStatus });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update queue status.");
+    }
   }
 
-  function deleteSerial(id: string) {
-    const entry = serials.find((s) => s.id === id);
-    persist(serials.filter((s) => s.id !== id));
-    toast.success("Serial removed");
+  async function deleteSerial(id: string) {
+    try {
+      await appointmentService.delete(Number(id));
+      persist(serials.filter((s) => s.id !== id));
+      toast.success("Appointment cancelled");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not cancel appointment.");
+    }
   }
 
-  function resetQueue() {
-    // Clear all serial entries
-    persist([]);
-    persist([]);
-    setResetOpen(false);
-    toast.success("Queue reset for today");
+  async function resetQueue() {
+    try {
+      await Promise.all(
+        serials
+          .filter((entry) => entry.status !== "done")
+          .map((entry) => appointmentService.delete(Number(entry.id))),
+      );
+      persist(serials.filter((entry) => entry.status === "done"));
+      setResetOpen(false);
+      toast.success("Waiting appointments cancelled");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not reset queue.");
+    }
   }
 
   const counts = {
@@ -2345,6 +2386,7 @@ function AdmittedPatientsTab() {
 
 interface PublicBooking {
   id: number;
+  patientId: number | null;
   patientName: string;
   phone: string;
   doctor: string;
@@ -2378,8 +2420,8 @@ function PublicBookingRequestsTab() {
     return () => { active = false; };
   }, []);
 
-  const markConfirmed = async (id: number) => {
-    await appointmentService.update({ id, status: "confirmed" });
+  const markConfirmed = async (id: number, patientId: number) => {
+    await appointmentService.update({ id, status: "confirmed", patientId });
     setBookings((current) => current.map((booking) =>
       booking.id === id ? { ...booking, status: "confirmed" } : booking,
     ));
@@ -2400,9 +2442,9 @@ function PublicBookingRequestsTab() {
   const handlePatientRegister = (data: PatientFormData) => {
     if (!confirmingBooking) return;
     createPatient.mutate(data, {
-      onSuccess: async () => {
+      onSuccess: async (patient) => {
         try {
-          await markConfirmed(confirmingBooking.id);
+          await markConfirmed(confirmingBooking.id, Number(patient.id));
           toast.success(`Appointment confirmed and ${data.fullName} registered as a patient.`);
           setConfirmingBooking(null);
         } catch (error) {
@@ -2512,7 +2554,15 @@ function PublicBookingRequestsTab() {
                             size="sm"
                             variant="outline"
                             className="h-7 text-xs text-green-700 border-green-300 hover:bg-green-50 gap-1"
-                            onClick={() => setConfirmingBooking(b)}
+                            onClick={() => {
+                              if (b.patientId) {
+                                void markConfirmed(b.id, b.patientId)
+                                  .then(() => toast.success("Existing patient identity linked and appointment confirmed."))
+                                  .catch((error) => toast.error(error instanceof Error ? error.message : "Could not confirm appointment."));
+                              } else {
+                                setConfirmingBooking(b);
+                              }
+                            }}
                             data-ocid={`public_bookings.confirm_button.${idx + 1}`}
                           >
                             <UserPlus className="w-3 h-3" /> Confirm

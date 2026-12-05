@@ -93,6 +93,16 @@ export function useCreateClinicalNote() { const qc = useQueryClient(); return us
 export function useCreateOrder() { const qc = useQueryClient(); return useMutation({ mutationFn: ({ patientId, orderData }: { patientId: number; orderData: Record<string, unknown> }) => clinicalNotesService.createOrder(patientId, orderData), onSuccess: (_, d) => qc.invalidateQueries({ queryKey: ['orders', d.patientId] }) }); }
 
 export function useGetAppointmentsByPatient(patientId: number | null) { return useQuery({ queryKey: ['appointments', patientId], queryFn: () => appointmentService.getByPatient(patientId!), enabled: patientId !== null }); }
+export function useGetAppointments(params?: { limit?: number; date?: string; status?: string; doctorId?: number }) {
+  return useQuery({
+    queryKey: ['appointments', 'list', params ?? {}],
+    queryFn: () => appointmentService.getAll({
+      limit: params?.limit,
+      date: params?.date,
+      status: params?.status,
+    }),
+  });
+}
 export function useCreateAppointment() { const qc = useQueryClient(); return useMutation({ mutationFn: (data: Parameters<typeof appointmentService.create>[0]) => appointmentService.create(data), onSuccess: () => qc.invalidateQueries({ queryKey: ['appointments'] }) }); }
 export function useGetVitalsByPatient(patientId: number | null) { return useQuery({ queryKey: ['vitals', patientId], queryFn: () => vitalService.getByPatient(patientId!), enabled: patientId !== null }); }
 export function useCreateVitals() { const qc = useQueryClient(); return useMutation({ mutationFn: (data: { patientId: number; vitalSigns: VitalSigns; recordedAt?: string }) => vitalService.create(data), onSuccess: (_, d) => qc.invalidateQueries({ queryKey: ['vitals', d.patientId] }) }); }

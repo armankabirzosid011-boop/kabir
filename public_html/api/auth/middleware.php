@@ -184,6 +184,10 @@ function hasPermission(array $user, string $permission): bool {
             );
             $role->execute([':account_type'=>$accountType,':account_id'=>$accountId,':permission_id'=>$permissionId]);
             if ((int)$role->fetchColumn()>0) return true;
+            // Central permission is registered, so a missing database grant is a
+            // denial. Only permissions absent from the central registry retain
+            // temporary compatibility fallback below.
+            return false;
         }
     } catch (Throwable $e) {
         // Central tables may not be migrated yet; keep existing compatibility permissions.
@@ -192,7 +196,7 @@ function hasPermission(array $user, string $permission): bool {
     // Role-based permissions
     $permissions = [
         'admin' => [
-            'manage_users', 'manage_settings', 'view_all_patients',
+            'manage_users', 'manage_settings', 'manage_navigation', 'view_all_patients',
             'view_all_finances', 'manage_beds', 'view_audit_logs',
             'export_data', 'delete_data', 'manage_patient_accounts',
             'manage_patient_records', 'manage_homepage_content',

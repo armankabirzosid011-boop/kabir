@@ -103,12 +103,21 @@ try {
     $sequenceNumber = (int) $sequenceRead->fetchColumn();
     $requestNumber = sprintf('APT-%s-%06d', $month, $sequenceNumber);
 
+    $serialStmt = $db->prepare(
+        'SELECT COALESCE(MAX(serial_number), 0) + 1 AS next_serial
+         FROM appointments
+         WHERE appointment_date=:date AND doctor_id IS NULL
+         FOR UPDATE'
+    );
+    $serialStmt->execute([':date' => $appointmentDate]);
+    $serialNumber = (int) $serialStmt->fetchColumn();
+
     $stmt = $db->prepare(
         'INSERT INTO appointments
-            (patient_id, patient_name, patient_phone, appointment_date, appointment_time, request_number, booking_source,
+            (patient_id, patient_name, patient_phone, appointment_date, appointment_time, serial_number, request_number, booking_source,
              `type`, `status`, chief_complaint, notes, is_public_request, created_by)
          VALUES
-            (:patient_id, :patient_name, :patient_phone, :appointment_date, :appointment_time, :request_number, :booking_source,
+            (:patient_id, :patient_name, :patient_phone, :appointment_date, :appointment_time, :serial_number, :request_number, :booking_source,
              :type, :status, :chief_complaint, :notes, 1, NULL)'
     );
     $stmt->execute([
@@ -117,6 +126,7 @@ try {
         ':patient_phone' => $patientPhone,
         ':appointment_date' => $appointmentDate,
         ':appointment_time' => $appointmentTime !== '' ? $appointmentTime : null,
+        ':serial_number' => $serialNumber,
         ':request_number' => $requestNumber,
         ':booking_source' => 'homepage',
         ':type' => $bookingType === 'admitted' ? 'consultation' : 'regular',
@@ -137,6 +147,7 @@ try {
     successResponse([
         'id' => $appointmentId,
         'request_number' => $requestNumber,
+        'serial_number' => $serialNumber,
         'patient_id' => $patientId,
     ], 'Booking request received. Staff will contact you to confirm.');
 } catch (Throwable $e) {

@@ -317,7 +317,7 @@ function ActionSkeleton() {
   );
 }
 
-export default function ConsultantDashboard() {
+export default function ConsultantDashboard({ roleTitle = "Consultant Doctor" }: { roleTitle?: string } = {}) {
   const { currentDoctor } = useEmailAuth();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
@@ -409,7 +409,7 @@ export default function ConsultantDashboard() {
             Welcome, {currentDoctor?.designation} {currentDoctor?.name}
           </h1>
           <p className="text-muted-foreground text-sm mt-0.5">
-            Consultant Doctor Dashboard
+            {roleTitle} Dashboard
           </p>
         </div>
         <Badge className="bg-indigo-100 text-indigo-800 border-indigo-200 text-xs px-3 py-1">

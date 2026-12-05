@@ -20,9 +20,38 @@ try {
         if ($statement !== '') $db->exec($statement);
     }
 
+    $navigationSqlFile = __DIR__ . '/../navigation/001_create_navigation.sql';
+    $navigationSql = file_get_contents($navigationSqlFile);
+    if (!is_string($navigationSql) || trim($navigationSql) === '') {
+        throw new RuntimeException('Navigation migration file is unavailable.');
+    }
+    foreach (array_filter(array_map('trim', explode(';', $navigationSql))) as $statement) {
+        if ($statement !== '') {
+            $db->exec($statement);
+        }
+    }
+    $wardRoundSqlFile = __DIR__ . '/../ward-round/001_ward_round.sql';
+    $wardRoundSql = file_get_contents($wardRoundSqlFile);
+    if (!is_string($wardRoundSql) || trim($wardRoundSql) === '') {
+        throw new RuntimeException('Ward Round migration file is unavailable.');
+    }
+    foreach (array_filter(array_map('trim', explode(';', $wardRoundSql))) as $statement) {
+        if ($statement !== '') {
+            $db->exec($statement);
+        }
+    }
+    $itemColumns = $db->query("SHOW COLUMNS FROM app_navigation_items")->fetchAll(PDO::FETCH_COLUMN);
+    if (!in_array('visibility_mode', $itemColumns, true)) {
+        $db->exec(
+            "ALTER TABLE app_navigation_items
+             ADD COLUMN visibility_mode VARCHAR(32) NOT NULL DEFAULT 'permission'
+             AFTER required_permission"
+        );
+    }
+
     $permissions = [
         'view_admins'=>'System','create_admin'=>'System','edit_admin'=>'System','manage_roles'=>'System','manage_permissions'=>'System',
-        'manage_users'=>'System','manage_settings'=>'System','view_audit_logs'=>'System','manage_sessions'=>'System',
+        'manage_users'=>'System','manage_settings'=>'System','manage_navigation'=>'System','view_audit_logs'=>'System','manage_sessions'=>'System',
         'manage_homepage_content'=>'Website','publish_homepage_content'=>'Website','manage_announcements'=>'Website',
         'manage_testimonials'=>'Website','manage_gallery'=>'Website','view_doctors'=>'Doctor','create_doctor'=>'Doctor',
         'edit_doctor'=>'Doctor','publish_doctor'=>'Doctor','archive_doctor'=>'Doctor','manage_doctor_cv'=>'Doctor',
@@ -33,6 +62,7 @@ try {
         'manage_classroom'=>'Education','manage_courses'=>'Education','manage_lessons'=>'Education','manage_quizzes'=>'Education',
         'upload_video'=>'Video','publish_video'=>'Video','archive_video'=>'Video','manage_recommendations'=>'Video',
         'view_finance'=>'Finance','manage_payments'=>'Finance','issue_refunds'=>'Finance','view_financial_reports'=>'Finance',
+        'view_ward_rounds'=>'Clinical','create_ward_round'=>'Clinical','finalize_ward_round'=>'Clinical','amend_ward_round'=>'Clinical',
     ];
     $insertPermission = $db->prepare(
         'INSERT IGNORE INTO admin_permissions (key_name,module_name,description) VALUES (:key,:module,:description)'
@@ -43,7 +73,7 @@ try {
 
     $assignments = [
         'super_admin' => array_keys($permissions),
-        'system_admin' => ['view_admins','create_admin','edit_admin','manage_users','manage_settings','view_audit_logs','manage_sessions','view_staff','create_staff','edit_staff','deactivate_staff'],
+        'system_admin' => ['view_admins','create_admin','edit_admin','manage_users','manage_settings','manage_navigation','view_audit_logs','manage_sessions','view_staff','create_staff','edit_staff','deactivate_staff'],
         'content_admin' => ['manage_homepage_content','publish_homepage_content','manage_announcements','manage_testimonials','manage_gallery','view_doctors','create_doctor','edit_doctor','publish_doctor','manage_doctor_cv'],
         'appointment_admin' => ['view_appointments','create_appointment','confirm_appointment','reschedule_appointment','cancel_appointment','manage_appointment_schedule','view_patients'],
         'finance_admin' => ['view_finance','manage_payments','issue_refunds','view_financial_reports','view_appointments'],

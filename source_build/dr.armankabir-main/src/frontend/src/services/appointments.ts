@@ -62,6 +62,7 @@ export interface UpdateAppointmentData extends Partial<CreateAppointmentData> {
 
 export interface PublicAppointmentRequest {
   id: number;
+  patientId: number | null;
   patientName: string;
   phone: string;
   doctor: string;
@@ -128,6 +129,7 @@ export const appointmentService = {
       const field = (key: string) => typeof details[key] === 'string' ? details[key] as string : '';
       return {
         id: toNumber(row.id),
+        patientId: row.patient_id ? toNumber(row.patient_id) : null,
         patientName: row.patient_name ?? '',
         phone: row.patient_phone ?? '',
         doctor: field('doctor') || row.doctor_name || '',
@@ -146,8 +148,13 @@ export const appointmentService = {
   },
 
   /** Get all appointments */
-  async getAll(params?: { limit?: number; date?: string; status?: string }): Promise<Appointment[]> {
-    const result = await get<{ items: Record<string, any>[] }>('/appointments/list.php', params as any);
+  async getAll(params?: { limit?: number; date?: string; status?: string; doctorId?: number }): Promise<Appointment[]> {
+    const result = await get<{ items: Record<string, any>[] }>('/appointments/list.php', {
+      limit: params?.limit,
+      date: params?.date,
+      status: params?.status,
+      doctor_id: params?.doctorId,
+    });
     return mapListFromApi<Appointment>(result.items, appointmentMapping, appointmentTransforms);
   },
 

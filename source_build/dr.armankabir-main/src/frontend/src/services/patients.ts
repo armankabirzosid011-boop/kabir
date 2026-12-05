@@ -80,6 +80,8 @@ export interface CreatePatientData {
   patientType?: string;
   photo?: string | null;
   registrationComplete?: boolean;
+  reusePatientId?: number;
+  registrationSource?: string;
 }
 
 export interface UpdatePatientData extends Partial<CreatePatientData> {
@@ -138,6 +140,8 @@ export const patientService = {
       patientType: data.patientType ?? 'outdoor',
       photo: data.photo || null,
       registrationComplete: data.registrationComplete !== false,
+      reusePatientId: data.reusePatientId ?? null,
+      registrationSource: data.registrationSource ?? 'staff',
     };
     const result = await post<Record<string, any>>('/patients/create.php', payload);
     return mapFromApi<Patient>(result, patientMapping, patientTransforms)!;

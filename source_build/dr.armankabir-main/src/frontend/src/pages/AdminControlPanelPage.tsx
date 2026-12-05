@@ -72,6 +72,7 @@ const sectionTitles: Record<AdminSection, string> = {
 	audit: "Audit Logs",
 	settings: "System Settings",
 	administration: "Administration",
+	navigation: "Navigation Management",
 };
 
 export function AdminSectionPage({
