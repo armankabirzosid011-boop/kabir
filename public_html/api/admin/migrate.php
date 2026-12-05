@@ -52,6 +52,38 @@ try {
             $db->exec($statement);
         }
     }
+    $procedureSqlFile = __DIR__ . '/../procedures/migration.sql';
+    $procedureSql = file_get_contents($procedureSqlFile);
+    if (!is_string($procedureSql) || trim($procedureSql) === '') {
+        throw new RuntimeException('Procedure migration file is unavailable.');
+    }
+    foreach (array_filter(array_map('trim', preg_split('/;\s*(?:\r?\n|$)/', $procedureSql) ?: [])) as $statement) {
+        if ($statement !== '') $db->exec($statement);
+    }
+    $otherPaymentSqlFile = __DIR__ . '/../financial/other-migration.sql';
+    $otherPaymentSql = file_get_contents($otherPaymentSqlFile);
+    if (!is_string($otherPaymentSql) || trim($otherPaymentSql) === '') {
+        throw new RuntimeException('Other Payment migration file is unavailable.');
+    }
+    foreach (array_filter(array_map('trim', preg_split('/;\s*(?:\r?\n|$)/', $otherPaymentSql) ?: [])) as $statement) {
+        if ($statement !== '') $db->exec($statement);
+    }
+    $staffSqlFile = __DIR__ . '/../staff/staff-migration.sql';
+    $staffSql = file_get_contents($staffSqlFile);
+    if (!is_string($staffSql) || trim($staffSql) === '') {
+        throw new RuntimeException('Staff migration file is unavailable.');
+    }
+    foreach (array_filter(array_map('trim', preg_split('/;\s*(?:\r?\n|$)/', $staffSql) ?: [])) as $statement) {
+        if ($statement !== '') $db->exec($statement);
+    }
+    $auditSqlFile = __DIR__ . '/../audit/migration.sql';
+    $auditSql = file_get_contents($auditSqlFile);
+    if (!is_string($auditSql) || trim($auditSql) === '') {
+        throw new RuntimeException('Audit migration file is unavailable.');
+    }
+    foreach (array_filter(array_map('trim', preg_split('/;\s*(?:\r?\n|$)/', $auditSql) ?: [])) as $statement) {
+        if ($statement !== '' && stripos($statement, 'DELIMITER') === false) $db->exec($statement);
+    }
     $prescriptionColumns = [
         'status' => "VARCHAR(32) NOT NULL DEFAULT 'issued'",
         'source_type' => "VARCHAR(32) NOT NULL DEFAULT 'opd'",
@@ -184,6 +216,24 @@ try {
         'view_appointment_payment'=>'Appointments','view_appointment_fee'=>'Appointments',
         'manage_appointment_fee'=>'Appointments','create_appointment_invoice'=>'Appointments',
         'record_appointment_payment'=>'Appointments','apply_appointment_advance'=>'Appointments',
+        'view_other_payments'=>'Finance','create_other_payment'=>'Finance',
+        'manage_other_payment_categories'=>'Finance','receive_patient_advance'=>'Finance',
+        'view_patient_advance'=>'Finance','allocate_advance'=>'Finance','print_receipts'=>'Finance',
+        'view_other_payments'=>'Finance','create_other_payment'=>'Finance',
+        'manage_other_payment_categories'=>'Finance','receive_patient_advance'=>'Finance',
+        'view_patient_advance'=>'Finance',
+        'view_procedure_catalogue'=>'Procedures','manage_procedure_catalogue'=>'Procedures',
+        'view_procedure_orders'=>'Procedures','create_procedure_order'=>'Procedures',
+        'update_procedure_clinical_status'=>'Procedures','view_procedure_fees'=>'Procedures',
+        'create_procedure_invoice'=>'Procedures','collect_procedure_payment'=>'Procedures',
+        'apply_procedure_advance'=>'Procedures','print_procedure_receipt'=>'Procedures',
+        'cancel_procedure_order'=>'Procedures',
+        'view_total_income'=>'Finance','view_provider_income'=>'Finance','view_department_income'=>'Finance',
+        'view_outstanding_balances'=>'Finance','export_financial_reports'=>'Finance',
+        'view_audit_logs'=>'System','view_clinical_audit'=>'System','view_financial_audit'=>'System',
+        'view_staff_security_audit'=>'System','view_authentication_audit'=>'System',
+        'export_audit_logs'=>'System','manage_audit'=>'System',
+        'staff.manage_profiles'=>'Staff','manage_staff_leave'=>'Staff',
     ];
     $insertPermission = $db->prepare(
         'INSERT IGNORE INTO admin_permissions (key_name,module_name,description) VALUES (:key,:module,:description)'

@@ -67,6 +67,15 @@ export const paymentService = {
     return result.items ?? [];
   },
 
+  async getIncomeReport(params: { from?: string; to?: string; providerId?: number; paymentMethod?: string } = {}): Promise<any> {
+    return get<any>('/payments/total-income.php', {
+      from: params.from,
+      to: params.to,
+      provider_id: params.providerId,
+      payment_method: params.paymentMethod,
+    });
+  },
+
   /** Get invoices */
   async getInvoices(patientId?: number): Promise<any[]> {
     const result = await get<{ items: any[] }>('/invoices/list.php', patientId ? { patient_id: patientId } : undefined);

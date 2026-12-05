@@ -69,25 +69,99 @@ async function saveData<T>(key: string, value: T[]): Promise<void> {
 export const staffDataService = {
   // ── Shifts ──────────────────────────────────────────────────────────────────
   async loadShifts(): Promise<StaffShift[]> {
-    return loadData<StaffShift>(SHIFTS_KEY);
+    const rows = await get<{ items: Record<string, any>[] }>('/staff/operations.php', { action: 'shifts' });
+    return (rows.items ?? []).map((row) => ({
+      id: String(row.id),
+      staffId: String(row.staff_user_id),
+      staffName: row.staff_name ?? '',
+      shiftType: row.shift_type,
+      startDate: row.shift_date,
+      endDate: row.shift_date,
+      ward: row.assigned_location ?? row.department ?? '',
+      createdBy: String(row.assigned_by ?? ''),
+    }));
   },
   async saveShifts(shifts: StaffShift[]): Promise<void> {
-    return saveData(SHIFTS_KEY, shifts);
+    for (const shift of shifts) {
+      await post('/staff/operations.php', {
+        action: 'create_shift',
+        staff_user_id: Number(shift.staffId),
+        shift_date: shift.startDate,
+        shift_type: shift.shiftType,
+        department: shift.ward,
+        assigned_location: shift.ward,
+        notes: '',
+      });
+    }
   },
 
   // ── Attendance ──────────────────────────────────────────────────────────────
   async loadAttendance(): Promise<AttendanceRecord[]> {
-    return loadData<AttendanceRecord>(ATTENDANCE_KEY);
+    const rows = await get<{ items: Record<string, any>[] }>('/staff/operations.php', { action: 'attendance' });
+    return (rows.items ?? []).map((row) => ({
+      id: String(row.id),
+      staffId: String(row.staff_user_id),
+      staffName: row.staff_name ?? '',
+      date: row.attendance_date,
+      loginTime: row.check_in_at ? String(row.check_in_at).slice(11, 16) : '',
+      logoutTime: row.check_out_at ? String(row.check_out_at).slice(11, 16) : undefined,
+      shiftStatus: row.attendance_status,
+      manualOverride: Boolean(row.correction_reason),
+      overrideNote: row.correction_reason ?? undefined,
+    }));
   },
   async saveAttendance(records: AttendanceRecord[]): Promise<void> {
-    return saveData(ATTENDANCE_KEY, records);
+    for (const record of records) {
+      await post('/staff/operations.php', {
+        action: 'record_attendance',
+        staff_user_id: Number(record.staffId),
+        attendance_date: record.date,
+        check_in_at: record.loginTime ? `${record.date} ${record.loginTime}:00` : null,
+        check_out_at: record.logoutTime ? `${record.date} ${record.logoutTime}:00` : null,
+        attendance_status: record.shiftStatus,
+        correction: record.manualOverride ? record.overrideNote || 'Attendance corrected' : undefined,
+      });
+    }
   },
 
   // ── Leave Requests ──────────────────────────────────────────────────────────
   async loadLeaveRequests(): Promise<LeaveRequest[]> {
-    return loadData<LeaveRequest>(LEAVE_REQUESTS_KEY);
+    const rows = await get<{ items: Record<string, any>[] }>('/staff/operations.php', { action: 'leave' });
+    return (rows.items ?? []).map((row) => ({
+      id: String(row.id),
+      staffId: String(row.staff_user_id),
+      staffName: row.staff_name ?? '',
+      staffRole: row.staff_role ?? '',
+      startDate: row.start_date,
+      endDate: row.end_date,
+      leaveType: row.leave_type,
+      reason: row.reason ?? '',
+      status: row.approval_status,
+      adminNote: row.rejection_reason ?? '',
+      requestedAt: row.requested_at,
+      reviewedAt: row.approval_date ?? undefined,
+      reviewedBy: row.approved_by ? String(row.approved_by) : undefined,
+    }));
   },
   async saveLeaveRequests(requests: LeaveRequest[]): Promise<void> {
-    return saveData(LEAVE_REQUESTS_KEY, requests);
+    for (const request of requests) {
+      if (request.status === 'pending') {
+        await post('/staff/operations.php', {
+          action: 'request_leave',
+          staff_user_id: Number(request.staffId),
+          leave_type: request.leaveType,
+          start_date: request.startDate,
+          end_date: request.endDate,
+          reason: request.reason,
+        });
+      } else {
+        await post('/staff/operations.php', {
+          action: 'review_leave',
+          leave_id: Number(request.id),
+          approval_status: request.status,
+          rejection_reason: request.adminNote,
+        });
+      }
+    }
   },
 };

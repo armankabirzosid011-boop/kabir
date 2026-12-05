@@ -574,21 +574,66 @@ function logAudit(
                 $safePatientId = $patientId;
             }
         }
-        $stmt = $db->prepare('
-            INSERT INTO audit_logs (user_id, patient_id, action, entity_type, entity_id, old_values, new_values, ip_address, user_agent)
-            VALUES (:user_id, :patient_id, :action, :entity_type, :entity_id, :old_values, :new_values, :ip_address, :user_agent)
-        ');
-        $stmt->execute([
+        $sanitizeMetadata = static function (mixed $value): mixed {
+            if (is_array($value)) {
+                $blocked = [
+                    'password', 'password_hash', 'token', 'session_token', 'csrf_token',
+                    'api_key', 'private_key', 'card_number', 'pin',
+                ];
+                $clean = [];
+                foreach ($value as $key => $item) {
+                    if (is_string($key) && in_array(strtolower($key), $blocked, true)) continue;
+                    $clean[$key] = $sanitizeMetadata($item);
+                }
+                return $clean;
+            }
+            return $value;
+        };
+        $module = match (strtolower((string) $entityType)) {
+            'patient' => 'patients',
+            'appointment' => 'appointments',
+            'prescription' => 'prescriptions',
+            'investigation' => 'investigations',
+            'procedure_order', 'procedure' => 'procedures',
+            'payment', 'invoice', 'refund', 'receipt' => 'financial',
+            'user', 'staff' => 'staff',
+            default => strtolower((string) $entityType),
+        };
+        $params = [
             ':user_id' => $safeUserId,
             ':patient_id' => $safePatientId,
             ':action' => $action,
             ':entity_type' => $entityType,
             ':entity_id' => $entityId,
-            ':old_values' => $oldValues ? json_encode($oldValues) : null,
-            ':new_values' => $newValues ? json_encode($newValues) : null,
+            ':module' => $module,
+            ':old_values' => $oldValues ? json_encode($sanitizeMetadata($oldValues), JSON_UNESCAPED_UNICODE) : null,
+            ':new_values' => $newValues ? json_encode($sanitizeMetadata($newValues), JSON_UNESCAPED_UNICODE) : null,
             ':ip_address' => $_SERVER['REMOTE_ADDR'] ?? ($_SERVER['SERVER_ADDR'] ?? '127.0.0.1'),
             ':user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? 'CLI',
-        ]);
+            ':result' => 'success',
+        ];
+        $columns = $db->query("SHOW COLUMNS FROM audit_logs")->fetchAll(PDO::FETCH_COLUMN);
+        if (in_array('module', $columns, true) && in_array('result', $columns, true)) {
+            $stmt = $db->prepare('
+                INSERT INTO audit_logs
+                    (user_id, patient_id, action, module, entity_type, entity_id,
+                     old_values, new_values, ip_address, user_agent, result)
+                VALUES
+                    (:user_id, :patient_id, :action, :module, :entity_type, :entity_id,
+                     :old_values, :new_values, :ip_address, :user_agent, :result)
+            ');
+        } else {
+            $stmt = $db->prepare('
+                INSERT INTO audit_logs
+                    (user_id, patient_id, action, entity_type, entity_id,
+                     old_values, new_values, ip_address, user_agent)
+                VALUES
+                    (:user_id, :patient_id, :action, :entity_type, :entity_id,
+                     :old_values, :new_values, :ip_address, :user_agent)
+            ');
+            unset($params[':module'], $params[':result']);
+        }
+        $stmt->execute($params);
     } catch (\Throwable $e) {
         error_log('Audit log failed: ' . $e->getMessage());
     }

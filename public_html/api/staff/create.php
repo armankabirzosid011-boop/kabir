@@ -16,7 +16,12 @@ $user = requirePermission('staff.create');
 $input = getJsonInput();
 
 // Validate required fields
-$missing = validateRequired($input, ['email', 'password', 'fullName', 'role']);
+$missing = [];
+foreach (['email', 'password', 'role'] as $required) {
+    if (!array_key_exists($required, $input) || $input[$required] === '') $missing[] = $required;
+}
+$fullNameInput = $input['fullName'] ?? $input['full_name'] ?? null;
+if (!is_string($fullNameInput) || trim($fullNameInput) === '') $missing[] = 'fullName';
 if ($missing) {
     errorResponse('Missing required fields', 400, ['missing_fields' => $missing]);
 }
@@ -45,7 +50,7 @@ if (!in_array($role, $allowedRoles)) {
     errorResponse('Invalid role. Allowed: ' . implode(', ', $allowedRoles), 400);
 }
 
-$fullName = sanitizeString($input['fullName']);
+$fullName = sanitizeString($fullNameInput);
 $nameBn = isset($input['nameBn']) ? sanitizeString($input['nameBn']) : null;
 $specialization = isset($input['specialization']) ? sanitizeString($input['specialization']) : null;
 $phone = isset($input['phone']) ? sanitizePhone($input['phone']) : null;
@@ -53,12 +58,18 @@ $bmdcRegistration = isset($input['bmdcRegistration']) ? sanitizeString($input['b
 
 try {
     $db = Database::getInstance();
+    $db->beginTransaction();
     
     // Check for duplicate email
     $stmt = $db->prepare('SELECT id FROM users WHERE email = :email LIMIT 1');
     $stmt->execute([':email' => $email]);
     if ($stmt->fetch()) {
         errorResponse('A user with this email already exists', 409);
+    }
+    if ($phone) {
+        $phoneCheck = $db->prepare('SELECT id FROM users WHERE phone=:phone LIMIT 1');
+        $phoneCheck->execute([':phone' => $phone]);
+        if ($phoneCheck->fetch()) errorResponse('A user with this phone number already exists', 409);
     }
     
     $passwordHash = password_hash($input['password'], PASSWORD_DEFAULT);
@@ -81,6 +92,31 @@ try {
     ]);
     
     $staffId = (int)$db->lastInsertId();
+    $profileTable = $db->query("
+        SELECT COUNT(*) FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='staff_profiles'
+    ")->fetchColumn();
+    if ((int) $profileTable > 0) {
+        $profile = $db->prepare("
+            INSERT INTO staff_profiles
+                (user_id, employee_number, department, designation, employment_type, joining_date,
+                 employment_status, emergency_contact, address, created_by, updated_by)
+            VALUES
+                (:user_id, :employee_number, :department, :designation, :employment_type, :joining_date,
+                 'active', :emergency_contact, :address, :actor, :actor)
+        ");
+        $profile->execute([
+            ':user_id' => $staffId,
+            ':employee_number' => trim((string) ($input['employeeNumber'] ?? $input['employee_number'] ?? '')) ?: null,
+            ':department' => trim((string) ($input['department'] ?? '')) ?: null,
+            ':designation' => trim((string) ($input['designation'] ?? $specialization ?? '')) ?: null,
+            ':employment_type' => trim((string) ($input['employmentType'] ?? $input['employment_type'] ?? 'full_time')),
+            ':joining_date' => trim((string) ($input['joiningDate'] ?? $input['joining_date'] ?? '')) ?: null,
+            ':emergency_contact' => trim((string) ($input['emergencyContact'] ?? $input['emergency_contact'] ?? '')) ?: null,
+            ':address' => trim((string) ($input['address'] ?? '')) ?: null,
+            ':actor' => (int) $user['id'],
+        ]);
+    }
     
     // Fetch created staff
     $fetchStmt = $db->prepare('SELECT id, email, full_name, name_bn, role, specialization, phone, photo_url, signature_url, bmdc_registration, is_active, created_at FROM users WHERE id = :id');
@@ -88,10 +124,14 @@ try {
     $staff = $fetchStmt->fetch();
     
     logAudit($user['id'], null, 'create', 'user', $staffId, null, $staff);
+    $db->commit();
     
     successResponse($staff, 'Staff member created successfully');
     
-} catch (\Exception $e) {
+} catch (\InvalidArgumentException $e) {
+    if (isset($db) && $db->inTransaction()) $db->rollBack();
+    errorResponse($e->getMessage(), 422);
+} catch (\Throwable $e) {
     error_log('Create staff error: ' . $e->getMessage());
     errorResponse('Failed to create staff member', 500);
 }

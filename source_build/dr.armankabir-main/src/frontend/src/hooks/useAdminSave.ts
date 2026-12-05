@@ -11,7 +11,6 @@ import { staffService } from "../services/staff";
 import { patientService } from "../services/patients";
 import { auditService } from "../services/audit";
 import type { AuditLogEntry } from "../services/audit";
-import { post } from "../lib/apiClient";
 
 // Re-export types for convenience
 export type { AuditLogEntry } from "../services/audit";
@@ -101,28 +100,9 @@ export function appendAuditLog(entry: {
   action: string;
   target: string;
 }): void {
-  const logEntry: AuditLogEntry = {
-    id: Date.now(),
-    timestamp: entry.timestamp ?? new Date().toISOString(),
-    userRole: entry.userRole,
-    userName: entry.userName,
-    action: entry.action,
-    target: entry.target,
-    details: JSON.stringify({
-      userRole: entry.userRole,
-      userName: entry.userName,
-    }),
-  };
-  _auditLogCache.push(logEntry);
-  // Fire-and-forget persist to PHP API
-  post("/audit/create.php", {
-    action: entry.action,
-    target: entry.target,
-    details: JSON.stringify({
-      userRole: entry.userRole,
-      userName: entry.userName,
-    }),
-  }).catch(() => {});
+  // Audit records are backend-generated from authenticated business operations.
+  // This compatibility shim intentionally does not fabricate actor or audit data.
+  void entry;
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────

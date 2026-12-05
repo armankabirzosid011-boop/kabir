@@ -1,0 +1,3 @@
+-- Reversible Audit Log schema rollback.
+-- Existing audit records are preserved. Remove only additive columns through MySQL review.
+-- Do not run this while historical audit integrity is still under reconciliation.

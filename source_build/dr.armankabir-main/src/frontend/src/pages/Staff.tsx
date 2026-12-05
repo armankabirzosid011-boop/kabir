@@ -111,54 +111,27 @@ interface AttendanceRecord {
 
 // ── Storage helpers (persisted via PHP API → MySQL) ─────────────────────────
 async function loadShifts(): Promise<StaffShift[]> {
-  try {
-    const result = await get<{ setting_value: StaffShift[] }>('/data/get.php', { key: SHIFTS_KEY });
-    return result?.setting_value ?? [];
-  } catch {
-    return [];
-  }
+  return staffDataService.loadShifts();
 }
 
 async function saveShifts(shifts: StaffShift[]) {
-  try {
-    await post('/data/save.php', { key: SHIFTS_KEY, value: shifts });
-  } catch {
-    // Silently fail - API handles logging
-  }
+  await staffDataService.saveShifts(shifts);
 }
 
 async function loadAttendance(): Promise<AttendanceRecord[]> {
-  try {
-    const result = await get<{ setting_value: AttendanceRecord[] }>('/data/get.php', { key: ATTENDANCE_KEY });
-    return result?.setting_value ?? [];
-  } catch {
-    return [];
-  }
+  return staffDataService.loadAttendance();
 }
 
 async function saveAttendance(records: AttendanceRecord[]) {
-  try {
-    await post('/data/save.php', { key: ATTENDANCE_KEY, value: records });
-  } catch {
-    // Silently fail
-  }
+  await staffDataService.saveAttendance(records);
 }
 
 async function loadLeaveRequests(): Promise<LeaveRequest[]> {
-  try {
-    const result = await get<{ setting_value: LeaveRequest[] }>('/data/get.php', { key: LEAVE_REQUESTS_KEY });
-    return result?.setting_value ?? [];
-  } catch {
-    return [];
-  }
+  return staffDataService.loadLeaveRequests();
 }
 
 async function saveLeaveRequests(requests: LeaveRequest[]) {
-  try {
-    await post('/data/save.php', { key: LEAVE_REQUESTS_KEY, value: requests });
-  } catch {
-    // Silently fail
-  }
+  await staffDataService.saveLeaveRequests(requests);
 }
 
 // ── Helper: log attendance on login ──────────────────────────────────────────
