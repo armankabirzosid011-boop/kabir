@@ -14,7 +14,7 @@ require_once __DIR__ . '/../auth/middleware.php';
 handleCors();
 requireMethod('POST');
 
-$user = requireRole(['admin', 'admin_content']);
+$user = requirePermission('manage_settings');
 requireCsrfToken();
 
 $input = getJsonInput();
@@ -31,6 +31,9 @@ try {
     
     foreach ($settings as $key => $value) {
         $key = sanitizeString($key);
+        if (!in_array($key, ['care_management_settings_v1', 'practice'], true)) {
+            throw new InvalidArgumentException('This setting key is not configurable by this API.');
+        }
         
         // Encode value as JSON if it's an array/object
         if (is_array($value) || is_object($value)) {
@@ -65,12 +68,26 @@ try {
     }
     
     $db->commit();
+    foreach ($settings as $key => $value) {
+        logAudit(
+            (int) $user['id'],
+            null,
+            'settings_updated',
+            'settings',
+            null,
+            null,
+            ['key' => sanitizeString($key), 'value' => $value]
+        );
+    }
     
     successResponse([
         'saved_count' => $saved,
     ], "$saved setting(s) saved successfully");
     
-} catch (\Exception $e) {
+} catch (\InvalidArgumentException $e) {
+    if (isset($db) && $db->inTransaction()) $db->rollBack();
+    errorResponse($e->getMessage(), 422);
+} catch (\Throwable $e) {
     if (isset($db) && $db->inTransaction()) {
         $db->rollBack();
     }

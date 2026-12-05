@@ -9,6 +9,7 @@ require_once __DIR__ . '/../auth/middleware.php';
 handleCors();
 requireMethod('GET');
 $user = requireAuth();
+requirePermission('view_beds');
 $pagination = getPaginationParams();
 try {
     $db = Database::getInstance();

@@ -14,6 +14,7 @@ handleCors();
 requireMethod('GET');
 
 $user = requireAuth();
+requirePermission('manage_settings');
 
 try {
     $db = Database::getInstance();

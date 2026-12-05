@@ -14,11 +14,15 @@ $id = (int)($input['id'] ?? null);
 if (!$id) errorResponse('Admission ID is required', 400);
 try {
     $db = Database::getInstance();
-    $stmt = $db->prepare('SELECT * FROM admissions WHERE id = :id');
+    $stmt = $db->prepare('SELECT * FROM admissions WHERE id = :id FOR UPDATE');
     $stmt->execute([':id' => $id]);
     $admission = $stmt->fetch();
     if (!$admission) errorResponse('Admission not found', 404);
     requirePatientScope($user, (int) $admission['patient_id']);
+    requirePermission('discharge_patient');
+    if (($admission['status'] ?? '') === 'discharged') {
+        throw new InvalidArgumentException('This admission is already discharged.');
+    }
     $db->beginTransaction();
     $updateStmt = $db->prepare('UPDATE admissions SET discharge_date = :discharge_date, discharge_summary = :summary, status = :status, updated_at = NOW() WHERE id = :id');
     $updateStmt->execute([':discharge_date' => date('Y-m-d H:i:s'), ':summary' => $input['dischargeSummary'] ?? null, ':status' => 'discharged', ':id' => $id]);
@@ -28,7 +32,10 @@ try {
     $db->commit();
     logAudit($user['id'], $admission['patient_id'], 'update', 'admission', $id, $admission, null);
     successResponse(null, 'Patient discharged successfully');
-} catch (\Exception $e) {
+} catch (\InvalidArgumentException $e) {
+    if (isset($db) && $db->inTransaction()) $db->rollBack();
+    errorResponse($e->getMessage(), 409);
+} catch (\Throwable $e) {
     if (isset($db) && $db->inTransaction()) $db->rollBack();
     error_log('Discharge error: ' . $e->getMessage());
     errorResponse('Failed to discharge patient', 500);

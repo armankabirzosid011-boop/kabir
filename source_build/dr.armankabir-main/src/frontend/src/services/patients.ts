@@ -9,7 +9,7 @@
  *   PHP API (returns snake_case) → Service (maps to camelCase) → Frontend DTO
  */
 
-import { get, post, del } from '../lib/apiClient';
+import { get, post } from '../lib/apiClient';
 import type { Patient } from '../types';
 import { mapListFromApi, mapFromApi, mapToApi, type Mapping, toNumber, parseJsonArray } from '../lib/mappers';
 
@@ -172,8 +172,8 @@ export const patientService = {
   },
 
   /** Delete a patient */
-  async delete(id: number): Promise<void> {
-    await del('/patients/delete.php', { id });
+  async delete(id: number, reason = 'Archived from Patient Dashboard', confirmed = true): Promise<void> {
+    await post('/patients/delete.php', { id, reason, confirmed });
   },
 
 };

@@ -936,6 +936,9 @@ export function validateCalculatorInputs(
 			}
 			continue;
 		}
+		if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) {
+			return "Enter a valid number.";
+		}
 		const value = Number(raw);
 		if (!Number.isFinite(value)) return "Enter a valid number.";
 		if (

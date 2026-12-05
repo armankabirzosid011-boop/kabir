@@ -16,12 +16,39 @@ $patientId = (int) $input['patientId'];
 requirePatientScope($user, $patientId);
 try {
     $db = Database::getInstance();
+    $db->beginTransaction();
+    requirePermission('admit_patient');
+    $patientStmt = $db->prepare('SELECT id FROM patients WHERE id=:id');
+    $patientStmt->execute([':id' => $patientId]);
+    if (!$patientStmt->fetch()) errorResponse('Patient not found.', 404);
+
+    $activeStmt = $db->prepare("
+        SELECT id FROM admissions
+        WHERE patient_id=:patient_id
+          AND status NOT IN ('discharged','cancelled')
+        LIMIT 1
+    ");
+    $activeStmt->execute([':patient_id' => $patientId]);
+    if ($activeStmt->fetch()) throw new InvalidArgumentException('This patient already has an active admission.');
+
+    $bedNumber = trim((string) ($input['bedNumber'] ?? $input['bed_number'] ?? ''));
+    $bedId = (int) ($input['bedId'] ?? $input['bed_id'] ?? 0);
+    if ($bedId > 0) {
+        $bedStmt = $db->prepare('SELECT * FROM beds WHERE id=:id FOR UPDATE');
+        $bedStmt->execute([':id' => $bedId]);
+        $bed = $bedStmt->fetch();
+        if (!$bed) throw new InvalidArgumentException('Selected bed was not found.');
+        if (strtolower((string) $bed['status']) !== 'available') {
+            throw new InvalidArgumentException('Selected bed is not available.');
+        }
+        $bedNumber = (string) $bed['bed_number'];
+    }
     $stmt = $db->prepare('INSERT INTO admissions (patient_id, admission_date, ward, bed_number, department, admitting_doctor, diagnosis_at_admission, status, created_by) VALUES (:patient_id, :admission_date, :ward, :bed_number, :department, :admitting_doctor, :diagnosis, :status, :created_by)');
     $stmt->execute([
         ':patient_id' => $patientId,
         ':admission_date' => $input['admissionDate'] ?? date('Y-m-d H:i:s'),
         ':ward' => $input['ward'] ?? null,
-        ':bed_number' => $input['bedNumber'] ?? null,
+        ':bed_number' => $bedNumber ?: null,
         ':department' => $input['department'] ?? null,
         ':admitting_doctor' => isset($input['admittingDoctor']) ? (int)$input['admittingDoctor'] : null,
         ':diagnosis' => $input['diagnosis'] ?? null,
@@ -29,14 +56,26 @@ try {
         ':created_by' => $user['id'],
     ]);
     $admissionId = (int)$db->lastInsertId();
+    if ($bedId > 0) {
+        $db->prepare("
+            UPDATE beds
+            SET current_patient_id=:patient_id, status='occupied', updated_at=NOW()
+            WHERE id=:bed_id
+        ")->execute([':patient_id' => $patientId, ':bed_id' => $bedId]);
+    }
     $fetchStmt = $db->prepare('SELECT a.*, u.full_name as doctor_name, p.full_name as patient_name FROM admissions a LEFT JOIN users u ON a.admitting_doctor = u.id LEFT JOIN patients p ON a.patient_id = p.id WHERE a.id = :id');
     $fetchStmt->execute([':id' => $admissionId]);
     $admission = $fetchStmt->fetch();
     // Update patient type
     $db->prepare("UPDATE patients SET patient_type = 'admitted' WHERE id = :id")->execute([':id' => $patientId]);
+    $db->commit();
     logAudit($user['id'], $patientId, 'create', 'admission', $admissionId, null, $admission);
     successResponse($admission, 'Patient admitted successfully');
-} catch (\Exception $e) {
+} catch (\InvalidArgumentException $e) {
+    if (isset($db) && $db->inTransaction()) $db->rollBack();
+    errorResponse($e->getMessage(), 409);
+} catch (\Throwable $e) {
+    if (isset($db) && $db->inTransaction()) $db->rollBack();
     error_log('Create admission error: ' . $e->getMessage());
     errorResponse('Failed to admit patient', 500);
 }

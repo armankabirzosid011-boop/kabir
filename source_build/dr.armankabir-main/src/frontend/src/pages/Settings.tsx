@@ -211,14 +211,20 @@ function mergeStoredSettings(value: unknown): SettingsConfig {
     ...stored,
     practice: { ...defaults.practice, ...storedPractice },
     doctors,
-    hospital: { ...defaults.hospital, ...storedHospital, sharedIndoorAccess: true },
+    hospital: { ...defaults.hospital, ...storedHospital },
     patients: {
       ...defaults.patients,
       ...storedPatients,
-      sharedIdentityAcrossOpdIpd: true,
-      separateOpdIpdRecords: true,
+      sharedIdentityAcrossOpdIpd:
+        typeof storedPatients.sharedIdentityAcrossOpdIpd === "boolean"
+          ? storedPatients.sharedIdentityAcrossOpdIpd
+          : defaults.patients.sharedIdentityAcrossOpdIpd,
+      separateOpdIpdRecords:
+        typeof storedPatients.separateOpdIpdRecords === "boolean"
+          ? storedPatients.separateOpdIpdRecords
+          : defaults.patients.separateOpdIpdRecords,
     },
-    billing: { ...defaults.billing, ...storedBilling, currency: "BDT" },
+    billing: { ...defaults.billing, ...storedBilling },
     general: { ...defaults.general, ...storedGeneral },
   } as SettingsConfig;
 }

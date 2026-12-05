@@ -101,6 +101,8 @@ function authorizeApiEndpoint(array $user): void {
         'settings/list.php' => ['manage_settings'],
         'settings/save.php' => ['manage_settings'],
         'settings/save-multiple.php' => ['manage_settings'],
+        'settings/get.php' => ['manage_settings'],
+        'settings/migrate.php' => ['manage_settings'],
         'data/get.php' => ['manage_staff_schedule'],
         'data/save.php' => ['manage_staff_schedule'],
         'audit/list.php' => ['view_audit_logs', 'view_clinical_audit', 'view_financial_audit', 'view_staff_security_audit', 'view_authentication_audit'],
@@ -147,6 +149,11 @@ function authorizeApiEndpoint(array $user): void {
         'patients/create.php' => ['register_patient'],
         'patients/update.php' => ['manage_patient_records'],
         'patients/delete.php' => ['delete_data'],
+        'patients/overview.php' => ['view_patients', 'view_assigned_patients', 'view_all_patients'],
+        'patients/submissions.php' => ['view_patients', 'manage_patient_records'],
+        'patients/family-history.php' => ['view_patients', 'manage_patient_records'],
+        'patients/referrals.php' => ['view_patients', 'create_referral'],
+        'patients/overview-migrate.php' => ['manage_patient_records'],
         'visits/list.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients'],
         'visits/get.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients'],
         'visits/create.php' => ['create_visit'],
@@ -155,6 +162,8 @@ function authorizeApiEndpoint(array $user): void {
         'vitals/list.php' => ['view_vitals'],
         'vitals/latest.php' => ['view_vitals'],
         'vitals/create.php' => ['record_vitals', 'verify_vitals'],
+        'vitals/action.php' => ['correct_vitals', 'verify_vitals'],
+        'vitals/migrate.php' => ['manage_vitals'],
         'investigations/list.php' => ['view_results'],
         'investigations/get.php' => ['view_results'],
         'investigations/create.php' => ['order_investigations'],
@@ -178,6 +187,7 @@ function authorizeApiEndpoint(array $user): void {
         'beds/create.php' => ['manage_beds'],
         'beds/assign.php' => ['manage_beds'],
         'beds/release.php' => ['manage_beds'],
+        'beds/transfer.php' => ['manage_beds'],
     ];
 
     $required = $rules[$endpoint] ?? null;

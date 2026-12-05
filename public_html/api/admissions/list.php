@@ -9,6 +9,7 @@ require_once __DIR__ . '/../auth/middleware.php';
 handleCors();
 requireMethod('GET');
 $user = requireAuth();
+requirePermission('view_admissions');
 $pagination = getPaginationParams();
 try {
     $db = Database::getInstance();
@@ -24,7 +25,7 @@ try {
     $countStmt = $db->prepare("SELECT COUNT(*) as total FROM admissions a $whereClause");
     $countStmt->execute($params);
     $total = (int)$countStmt->fetch()['total'];
-    $stmt = $db->prepare("SELECT a.*, u.full_name as doctor_name, p.full_name as patient_name, p.phone as patient_phone FROM admissions a LEFT JOIN users u ON a.admitting_doctor = u.id LEFT JOIN patients p ON a.patient_id = p.id $whereClause ORDER BY a.created_at DESC LIMIT :limit OFFSET :offset");
+    $stmt = $db->prepare("SELECT a.*, u.full_name as doctor_name, p.full_name as patient_name, p.register_number as register_number, p.phone as patient_phone FROM admissions a LEFT JOIN users u ON a.admitting_doctor = u.id LEFT JOIN patients p ON a.patient_id = p.id $whereClause ORDER BY a.created_at DESC LIMIT :limit OFFSET :offset");
     foreach ($params as $key => $val) $stmt->bindValue($key, $val);
     $stmt->bindValue(':limit', $pagination['limit'], PDO::PARAM_INT);
     $stmt->bindValue(':offset', $pagination['offset'], PDO::PARAM_INT);

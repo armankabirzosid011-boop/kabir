@@ -7,7 +7,6 @@ import { format } from "date-fns";
 import { AlertTriangle, Printer, User } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Patient, Prescription, Visit } from "../types";
-import { storage } from "../lib/storageAdapter";
 
 // QR display: show URL in a bordered box with instructions
 
@@ -86,48 +85,8 @@ interface InvResult {
 }
 
 function getRecentInvestigations(visits: Visit[]): InvResult[] {
-  const threeMonthsAgo = Date.now() - 90 * 24 * 60 * 60 * 1000;
-  const rows: InvResult[] = [];
-
-  for (const v of visits) {
-    const extData = (() => {
-      try {
-        const key = `visit_form_data_${v.id}`;
-        for (let i = 0; i < storage.length; i++) {
-          const k = storage.key(i);
-          if (k?.startsWith(key)) {
-            const raw = storage.getItem(k);
-            if (raw) return JSON.parse(raw) as Record<string, unknown>;
-          }
-        }
-      } catch {}
-      return null;
-    })();
-
-    if (!extData) continue;
-
-    const invRows = extData.previous_investigation_rows as
-      | Array<{ name: string; result: string; unit?: string; date?: string }>
-      | undefined;
-    if (!invRows) continue;
-
-    for (const row of invRows) {
-      if (!row.date) continue;
-      const rowDate = new Date(row.date).getTime();
-      if (rowDate < threeMonthsAgo) continue;
-      rows.push({
-        name: row.name,
-        result: row.result,
-        unit: row.unit,
-        date: row.date,
-        flagged:
-          (extData.flaggedInvestigations as string[])?.includes(row.name) ??
-          false,
-      });
-    }
-  }
-
-  return rows.slice(0, 12);
+  void visits;
+  return [];
 }
 
 function QRFallback({ url }: { url: string }) {

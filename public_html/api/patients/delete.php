@@ -34,24 +34,50 @@ try {
         errorResponse('Patient not found', 404);
     }
     
-    // Begin transaction for cascading delete
     $db->beginTransaction();
-    
-    // Delete related records first (foreign keys handle most via CASCADE)
-    $tables = ['visits', 'prescriptions', 'appointments', 'vital_signs', 'clinical_notes', 'investigations', 'payments', 'invoices', 'referrals', 'chat_messages', 'teleconsults', 'consent_forms', 'medication_admin_records', 'drug_reminders'];
-    foreach ($tables as $table) {
-        $db->prepare("DELETE FROM $table WHERE patient_id = :id")->execute([':id' => $id]);
+    $columns = $db->query("SHOW COLUMNS FROM patients")->fetchAll(PDO::FETCH_COLUMN);
+    if (!in_array('archived_at', $columns, true)) {
+        $db->exec("ALTER TABLE patients ADD COLUMN archived_at DATETIME NULL");
+    }
+    if (!in_array('archived_by_user_id', $columns, true)) {
+        $db->exec("ALTER TABLE patients ADD COLUMN archived_by_user_id INT UNSIGNED NULL");
+    }
+    if (!in_array('archive_reason', $columns, true)) {
+        $db->exec("ALTER TABLE patients ADD COLUMN archive_reason TEXT NULL");
+    }
+    if (!in_array('archive_status', $columns, true)) {
+        $db->exec("ALTER TABLE patients ADD COLUMN archive_status VARCHAR(32) NOT NULL DEFAULT 'active'");
+    }
+    $restore = filter_var($input['restore'] ?? false, FILTER_VALIDATE_BOOLEAN);
+    if ($restore) {
+        $reason = trim((string) ($input['reason'] ?? 'Patient restored'));
+        $stmt = $db->prepare("
+            UPDATE patients
+            SET archived_at=NULL, archived_by_user_id=NULL, archive_reason=NULL,
+                archive_status='active', updated_at=NOW()
+            WHERE id=:id
+        ");
+        $stmt->execute([':id' => $id]);
+        $action = 'restore';
+        $message = 'Patient restored successfully';
+    } else {
+        $reason = trim((string) ($input['reason'] ?? $input['archiveReason'] ?? ''));
+        if ($reason === '') errorResponse('Archive reason is required.', 422);
+        if (($input['confirmed'] ?? false) !== true) errorResponse('Archive confirmation is required.', 422);
+        $stmt = $db->prepare("
+            UPDATE patients
+            SET archived_at=NOW(), archived_by_user_id=:actor, archive_reason=:reason,
+                archive_status='archived', updated_at=NOW()
+            WHERE id=:id
+        ");
+        $stmt->execute([':actor' => (int) $user['id'], ':reason' => $reason, ':id' => $id]);
+        $action = 'archive';
+        $message = 'Patient archived successfully';
     }
     
-    // Delete patient
-    $stmt = $db->prepare('DELETE FROM patients WHERE id = :id');
-    $stmt->execute([':id' => $id]);
-    
     $db->commit();
-    
-    logAudit($user['id'], $id, 'delete', 'patient', $id, $existing);
-    
-    successResponse(null, 'Patient and all related records deleted successfully');
+    logAudit((int) $user['id'], $id, 'patient_' . $action, 'patient', $id, $existing, ['reason' => $reason, 'restore' => $restore]);
+    successResponse(null, $message);
     
 } catch (\Exception $e) {
     if (isset($db) && $db->inTransaction()) {

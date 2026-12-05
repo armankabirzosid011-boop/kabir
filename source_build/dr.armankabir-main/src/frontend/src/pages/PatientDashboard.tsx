@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { format } from "date-fns";
 import {
@@ -46,12 +47,15 @@ import {
   useGetPrescriptionsByPatient,
   useGetVisitsByPatient,
   useUpdatePatient,
+  useGetVitalsByPatient,
 } from "../hooks/useQueries";
 import { getPermissionsForRole } from "../hooks/useRolePermissions";
 import { useRolePermissions } from "../hooks/useRolePermissions";
 import type { Prescription, Visit } from "../types";
 import type { StaffRole } from "../types";
 import { storage } from "../lib/storageAdapter";
+import { investigationService } from "../services/investigations";
+import { get } from "../lib/apiClient";
 
 function getAge(dateOfBirth?: number): number | null {
   if (!dateOfBirth) return null;
@@ -94,7 +98,8 @@ export default function PatientDashboard({
             const s = String(search.id);
             const raw = s.startsWith("__number__") ? s.slice(10) : s;
             const cleaned = raw.replace(/[^0-9]/g, "");
-            return cleaned ? BigInt(cleaned) : null;
+            const parsed = Number(cleaned);
+            return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
           } catch {
             return null;
           }
@@ -105,6 +110,7 @@ export default function PatientDashboard({
 
   const [showEditForm, setShowEditForm] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [archiveReason, setArchiveReason] = useState("");
   // Visit form is a full-page route — no local modal state needed
 
   // Navigate to full-page visit form
@@ -147,13 +153,62 @@ export default function PatientDashboard({
   }, [patientId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { data: patient, isLoading: loadingPatient } = useGetPatient(
-    patientId ?? 0n,
+    patientId ?? null,
   );
   const { data: visits = [], isLoading: loadingVisits } = useGetVisitsByPatient(
-    patientId ?? 0n,
+    patientId ?? null,
   );
   const { data: prescriptions = [], isLoading: loadingRx } =
-    useGetPrescriptionsByPatient(patientId ?? 0n);
+    useGetPrescriptionsByPatient(patientId ?? null);
+  const { data: centralVitals = [] } = useGetVitalsByPatient(patientId);
+  const [centralInvestigations, setCentralInvestigations] = useState<Array<{
+    date: string;
+    name: string;
+    result: string;
+    unit?: string;
+  }>>([]);
+  const [currentAdmission, setCurrentAdmission] = useState<Record<string, any> | null>(null);
+
+  useEffect(() => {
+    if (!patientId) {
+      setCentralInvestigations([]);
+      return;
+    }
+    investigationService.getByPatient(patientId)
+      .then((investigations) => {
+        setCentralInvestigations(
+          investigations.flatMap((investigation: any) =>
+            (Array.isArray(investigation.results) ? investigation.results : [])
+              .filter((result: any) => result.released_at || result.verification_status === "verified")
+              .map((result: any) => ({
+                date: result.recorded_at ?? investigation.ordered_at ?? "",
+                name: result.parameter_name ?? investigation.test_name ?? "Investigation",
+                result: String(result.result_value ?? ""),
+                unit: result.unit ?? undefined,
+              })),
+          ),
+        );
+      })
+      .catch(() => setCentralInvestigations([]));
+  }, [patientId]);
+
+  useEffect(() => {
+    if (!patientId) {
+      setCurrentAdmission(null);
+      return;
+    }
+    get<{ items: Record<string, any>[] }>("/admissions/list.php", {
+      patientId,
+      limit: "10",
+    })
+      .then((result) => {
+        const active = (result.items ?? []).find((admission) =>
+          !["discharged", "cancelled"].includes(String(admission.status)),
+        );
+        setCurrentAdmission(active ?? null);
+      })
+      .catch(() => setCurrentAdmission(null));
+  }, [patientId]);
   const updateMutation = useUpdatePatient();
   const _createVisitMutation = useCreateVisit();
   const createRxMutation = useCreatePrescription();
@@ -170,21 +225,46 @@ export default function PatientDashboard({
   const latestVisit = sortedVisits[0] ?? null;
 
   const latestVitals = useMemo(() => {
-    if (!latestVisit) return null;
-    try {
-      const formData = getVisitFormData(latestVisit.id);
-      if (formData) return formData.vitalSigns as Record<string, string> | null;
-    } catch {}
-    return null;
-  }, [latestVisit]);
+    const latest = centralVitals[0] as Record<string, any> | undefined;
+    if (!latest) return null;
+    return {
+      bloodPressure:
+        latest.blood_pressure ??
+        (latest.systolic && latest.diastolic
+          ? `${latest.systolic}/${latest.diastolic}`
+          : undefined),
+      pulse: latest.pulse ?? undefined,
+      temperature: latest.temperature ?? undefined,
+      respiratoryRate: latest.respiratory_rate ?? undefined,
+      oxygenSaturation: latest.oxygen_saturation ?? undefined,
+      weight: latest.weight ?? patient?.weight ?? undefined,
+      height: latest.height ?? patient?.height ?? undefined,
+    } as Record<string, string>;
+  }, [centralVitals, patient]);
 
   const vitalsHistory = useMemo(() => {
+    const centralRows = [...centralVitals].reverse();
     return sortedVisits
       .slice()
       .reverse()
-      .map((v) => {
+      .map((v, index) => {
         // visit form data has dynamic shape
         let extra: any = {}; // visit form data has dynamic shape
+        const central = centralRows[index] as Record<string, any> | undefined;
+        if (central) {
+          extra = {
+            bloodPressure: central.blood_pressure ??
+              (central.systolic && central.diastolic
+                ? `${central.systolic}/${central.diastolic}`
+                : ""),
+            pulse: central.pulse ?? "",
+            temperature: central.temperature ?? "",
+            respiratoryRate: central.respiratory_rate ?? "",
+            oxygenSaturation: central.oxygen_saturation ?? "",
+            weight: central.weight ?? "",
+            height: central.height ?? "",
+          };
+        }
         try {
           const formData = getVisitFormData(v.id);
           if (formData) extra = formData?.vitalSigns || {};
@@ -230,27 +310,11 @@ export default function PatientDashboard({
         };
       })
       .filter((r) => r.BP || r.Pulse || r.Temp || r.SpO2);
-  }, [sortedVisits, patient]);
+  }, [sortedVisits, patient, centralVitals]);
 
   const allInvestigations = useMemo(() => {
-    const rows: Array<{
-      date: string;
-      name: string;
-      result: string;
-      unit?: string;
-      interpretation?: string;
-    }> = [];
-    for (const v of sortedVisits) {
-      try {
-        const formData = getVisitFormData(v.id);
-        if (formData) {
-          const invRows = formData.previous_investigation_rows as typeof rows;
-          if (Array.isArray(invRows)) rows.push(...invRows);
-        }
-      } catch {}
-    }
-    return rows;
-  }, [sortedVisits]);
+    return centralInvestigations;
+  }, [centralInvestigations]);
 
   const invByName = useMemo(() => {
     const map: Record<
@@ -506,11 +570,7 @@ export default function PatientDashboard({
     .slice(0, 2);
 
   // Determine if this patient is admitted/inpatient
-  const isPatientAdmitted =
-    patient.isAdmitted === true ||
-    (patient as Record<string, unknown>).status === "Admitted" ||
-    patient.patientType === "admitted" ||
-    patient.patientType === "indoor";
+  const isPatientAdmitted = currentAdmission !== null;
 
   // Derive current doctor name from localStorage
   const doctorName = (() => {
@@ -640,7 +700,7 @@ export default function PatientDashboard({
               onClick={() => setShowDeleteConfirm(true)}
               data-ocid="patient_dashboard.delete_button"
             >
-              Delete Patient
+              Archive Patient
             </Button>
           )}
           {currentRole !== "patient" && (
@@ -842,12 +902,19 @@ export default function PatientDashboard({
             data-ocid="patient_dashboard.delete.dialog"
           >
             <DialogHeader>
-              <DialogTitle>Delete Patient</DialogTitle>
+              <DialogTitle>Archive Patient</DialogTitle>
             </DialogHeader>
             <p className="text-sm text-muted-foreground">
-              Are you sure you want to delete{" "}
-              <strong>{patient.fullName}</strong>? This action cannot be undone.
+              Archive <strong>{patient.fullName}</strong>? This preserves clinical and financial history.
             </p>
+            <div className="mt-3 space-y-1.5">
+              <Label>Archive reason *</Label>
+              <Textarea
+                value={archiveReason}
+                onChange={(event) => setArchiveReason(event.target.value)}
+                placeholder="Reason for archiving"
+              />
+            </div>
             <div className="flex gap-3 justify-end mt-4">
               <Button
                 variant="outline"
@@ -859,9 +926,13 @@ export default function PatientDashboard({
                 variant="destructive"
                 onClick={() => {
                   if (!patientId) return;
-                  deleteMutation.mutate(patientId, {
+                  if (!archiveReason.trim()) {
+                    toast.error("Archive reason is required");
+                    return;
+                  }
+                  deleteMutation.mutate({ id: patientId, reason: archiveReason.trim() }, {
                     onSuccess: () => {
-                      toast.success("Patient deleted");
+                      toast.success("Patient archived");
                       setShowDeleteConfirm(false);
                       if (onBack) onBack();
                       else window.location.href = "/Patients";
@@ -871,7 +942,7 @@ export default function PatientDashboard({
                 }}
                 data-ocid="patient_dashboard.delete.submit_button"
               >
-                Delete
+                Archive
               </Button>
             </div>
           </DialogContent>

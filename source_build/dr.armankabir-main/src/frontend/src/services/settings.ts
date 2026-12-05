@@ -42,4 +42,10 @@ export const settingsService = {
   async updateMany(settings: Record<string, string>): Promise<void> {
     await post('/settings/save-multiple.php', { settings });
   },
+  async getPersonalPreferences(): Promise<Record<string, string>> {
+    return get<Record<string, string>>('/preferences/list.php');
+  },
+  async setPersonalPreference(key: string, value: unknown): Promise<void> {
+    await post('/preferences/set.php', { key, value });
+  },
 };

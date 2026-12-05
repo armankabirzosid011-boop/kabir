@@ -84,6 +84,14 @@ try {
     foreach (array_filter(array_map('trim', preg_split('/;\s*(?:\r?\n|$)/', $auditSql) ?: [])) as $statement) {
         if ($statement !== '' && stripos($statement, 'DELIMITER') === false) $db->exec($statement);
     }
+    $overviewSqlFile = __DIR__ . '/../patients/overview-migration.sql';
+    $overviewSql = file_get_contents($overviewSqlFile);
+    if (!is_string($overviewSql) || trim($overviewSql) === '') {
+        throw new RuntimeException('Patient Overview migration file is unavailable.');
+    }
+    foreach (array_filter(array_map('trim', preg_split('/;\s*(?:\r?\n|$)/', $overviewSql) ?: [])) as $statement) {
+        if ($statement !== '' && stripos($statement, 'ALTER TABLE') === false) $db->exec($statement);
+    }
     $prescriptionColumns = [
         'status' => "VARCHAR(32) NOT NULL DEFAULT 'issued'",
         'source_type' => "VARCHAR(32) NOT NULL DEFAULT 'opd'",
@@ -234,6 +242,7 @@ try {
         'view_staff_security_audit'=>'System','view_authentication_audit'=>'System',
         'export_audit_logs'=>'System','manage_audit'=>'System',
         'staff.manage_profiles'=>'Staff','manage_staff_leave'=>'Staff',
+        'create_referral'=>'Clinical',
     ];
     $insertPermission = $db->prepare(
         'INSERT IGNORE INTO admin_permissions (key_name,module_name,description) VALUES (:key,:module,:description)'

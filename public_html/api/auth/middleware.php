@@ -204,6 +204,7 @@ function hasPermission(array $user, string $permission): bool {
             'view_all_finances', 'manage_beds', 'view_audit_logs',
             'export_data', 'delete_data', 'manage_patient_accounts',
             'manage_patient_records', 'manage_homepage_content',
+            'create_referral',
             'create_visit', 'edit_visit', 'record_vitals',
             'order_investigations', 'view_results', 'view_prescriptions',
             'create_prescription', 'edit_prescription', 'view_appointments',
@@ -294,7 +295,7 @@ function hasPermission(array $user, string $permission): bool {
             'view_staff_directory', 'complete_investigations',
         ],
         'assistant_registrar' => [
-            'view_assigned_patients', 'view_all_patients',
+            'view_assigned_patients',
             'manage_patient_records',
             'create_prescription', 'edit_prescription',
             'issue_prescription', 'amend_prescription', 'cancel_prescription',
@@ -306,7 +307,7 @@ function hasPermission(array $user, string $permission): bool {
             'view_staff_directory', 'complete_investigations',
         ],
         'registrar' => [
-            'view_assigned_patients', 'view_all_patients',
+            'view_assigned_patients',
             'manage_patient_records',
             'create_prescription', 'edit_prescription',
             'issue_prescription', 'amend_prescription', 'cancel_prescription',
@@ -316,6 +317,7 @@ function hasPermission(array $user, string $permission): bool {
             'verify_vitals',
             'view_prescriptions', 'view_admissions', 'view_vitals',
             'view_beds', 'view_staff_directory', 'complete_investigations',
+            'admit_patient', 'discharge_patient',
         ],
         'assistant_professor' => [
             'view_assigned_patients', 'view_all_patients',
@@ -437,6 +439,7 @@ function hasPermission(array $user, string $permission): bool {
             'view_investigation_results', 'enter_investigation_results',
             'verify_investigation_results', 'release_investigation_results',
             'cancel_investigation_orders',
+            'create_referral',
             'view_appointment_payment', 'view_appointment_fee',
             'view_procedure_catalogue', 'view_procedure_orders',
             'create_procedure_order', 'update_procedure_clinical_status',

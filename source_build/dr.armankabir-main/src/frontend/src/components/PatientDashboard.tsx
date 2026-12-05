@@ -57,6 +57,7 @@ import {
   YAxis,
 } from "recharts";
 import { toast } from "sonner";
+import { get, post } from "../lib/apiClient";
 import {
   isSignUpEnabled,
   setSignUpEnabled,
@@ -125,11 +126,8 @@ import type {
 import {
   loadAdviceEntries,
   loadComplaints,
-  loadFamilyHistoryRisk,
-  loadSubmissions,
   saveAdviceEntries,
   saveComplaints,
-  saveSubmissions,
 } from "./patientDashboardTypes";
 
 function formatTime(time: number): string {
@@ -2073,9 +2071,25 @@ export default function PatientDashboardInner({
   );
 
   // ── Submissions ────────────────────────────────────────────────────────────────
-  const [submissions, setSubmissions] = useState<PatientSubmission[]>(() =>
-    loadSubmissions(),
-  );
+  const [submissions, setSubmissions] = useState<PatientSubmission[]>([]);
+  useEffect(() => {
+    get<{ items: Array<Record<string, any>> }>("/patients/submissions.php", {
+      patient_id: patientId,
+    })
+      .then((result) => {
+        setSubmissions((result.items ?? []).map((item) => ({
+          id: String(item.id),
+          patientId: String(item.patient_id),
+          type: item.submission_type === "vitals" ? "vitals"
+            : item.submission_type === "investigation" ? "investigation"
+            : "complaint",
+          data: item.submission_data ?? {},
+          timestamp: item.created_at,
+          status: item.status,
+        })) as PatientSubmission[]);
+      })
+      .catch(() => setSubmissions([]));
+  }, [patientId]);
   const patientSubmissions = useMemo(
     () => submissions.filter((s) => s.patientId === String(patientId)),
     [submissions, patientId],
@@ -2085,24 +2099,36 @@ export default function PatientDashboardInner({
   ).length;
 
   function approveSubmission(id: string) {
-    const all = loadSubmissions();
-    const idx = all.findIndex((s) => s.id === id);
-    if (idx >= 0) {
-      all[idx] = { ...all[idx], status: "approved" };
-      saveSubmissions(all);
-      setSubmissions(loadSubmissions());
-      toast.success("Submission approved");
-    }
+    post("/patients/submissions.php", {
+      action: "review",
+      submission_id: Number(id),
+      status: "approved",
+    })
+      .then(() => {
+        setSubmissions((current) =>
+          current.map((submission) =>
+            submission.id === id ? { ...submission, status: "approved" } : submission,
+          ),
+        );
+        toast.success("Submission approved");
+      })
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Unable to approve submission"));
   }
   function rejectSubmission(id: string) {
-    const all = loadSubmissions();
-    const idx = all.findIndex((s) => s.id === id);
-    if (idx >= 0) {
-      all[idx] = { ...all[idx], status: "rejected" };
-      saveSubmissions(all);
-      setSubmissions(loadSubmissions());
-      toast.success("Submission rejected");
-    }
+    post("/patients/submissions.php", {
+      action: "review",
+      submission_id: Number(id),
+      status: "rejected",
+    })
+      .then(() => {
+        setSubmissions((current) =>
+          current.map((submission) =>
+            submission.id === id ? { ...submission, status: "rejected" } : submission,
+          ),
+        );
+        toast.success("Submission rejected");
+      })
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Unable to reject submission"));
   }
 
   // ── Drug Reminders ────────────────────────────────────────────────────────────
@@ -2252,18 +2278,26 @@ export default function PatientDashboardInner({
       type = "investigation";
       data = { ...invFields };
     }
-    const sub: PatientSubmission = {
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2),
-      patientId: String(patientId),
-      type,
-      data,
-      timestamp: new Date().toISOString(),
-      status: "pending",
-    };
-    const all = loadSubmissions();
-    all.push(sub);
-    saveSubmissions(all);
-    setSubmissions(loadSubmissions());
+    post("/patients/submissions.php", {
+      action: "submit",
+      patient_id: patientId,
+      submission_type: type,
+      submission_data: data,
+    })
+      .then(() => {
+        setSubmissions((current) => [
+          {
+            id: `pending-${Date.now()}`,
+            patientId: String(patientId),
+            type,
+            data,
+            timestamp: new Date().toISOString(),
+            status: "pending",
+          },
+          ...current,
+        ]);
+      })
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Unable to submit health update"));
 
     // Role-specific confirmation messages
     if (type === "vitals") {
@@ -2937,46 +2971,9 @@ export default function PatientDashboardInner({
 
               {/* Family History Risk Card */}
               {(() => {
-                const email = getDoctorEmail();
-                const risk = loadFamilyHistoryRisk(email, patientId.toString());
-                if (!risk) return null;
-                const active: string[] = [];
-                if (risk.diabetes) active.push("Diabetes");
-                if (risk.hypertension) active.push("Hypertension");
-                if (risk.ihd) active.push("IHD");
-                if (risk.cancer) active.push("Cancer");
-                if (risk.stroke) active.push("Stroke");
-                if (active.length === 0) return null;
-                return (
-                  <div
-                    className="rounded-xl overflow-hidden shadow-sm"
-                    data-ocid="patient_dashboard.family_risk_section"
-                  >
-                    <div className="bg-gradient-to-r from-orange-500 to-red-500 px-5 py-3 flex items-center gap-2">
-                      <span className="text-white text-sm">🧬</span>
-                      <h3 className="font-semibold text-white text-sm">
-                        Family History Risk
-                      </h3>
-                    </div>
-                    <div className="bg-orange-50 border border-orange-200 border-t-0 px-5 py-4">
-                      <div className="flex flex-wrap gap-2">
-                        {active.map((r) => (
-                          <span
-                            key={r}
-                            className="inline-flex items-center gap-1 bg-orange-100 text-orange-900 border border-orange-300 rounded-full px-2.5 py-1 text-xs font-semibold"
-                          >
-                            🔴 {r}
-                          </span>
-                        ))}
-                      </div>
-                      {risk.additionalNotes && (
-                        <p className="text-xs text-orange-700 mt-2 italic">
-                          {risk.additionalNotes}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                );
+                // Family history is loaded only through patient clinical APIs.
+                // Legacy doctor-email preference records are not authoritative.
+                return null;
               })()}
 
               {/* Pregnancy Card */}

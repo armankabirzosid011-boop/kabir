@@ -1,0 +1,3 @@
+-- Reversible Settings rollback
+-- Do not remove care_management_settings_v1 if it is still in use.
+-- Migration only copied a legacy preference into site_settings.

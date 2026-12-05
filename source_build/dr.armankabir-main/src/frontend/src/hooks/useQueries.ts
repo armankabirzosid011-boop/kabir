@@ -37,7 +37,14 @@ export function useUpdatePatient() {
 
 export function useDeletePatient() {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (id: number) => patientService.delete(id), onSuccess: () => qc.invalidateQueries({ queryKey: ['patients'] }) });
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: number; reason: string }) =>
+      patientService.delete(id, reason, true),
+    onSuccess: (_, data) => {
+      qc.invalidateQueries({ queryKey: ['patients'] });
+      qc.invalidateQueries({ queryKey: ['patient', data.id] });
+    },
+  });
 }
 
 export function useGetVisitsByPatient(patientId: number | null) {

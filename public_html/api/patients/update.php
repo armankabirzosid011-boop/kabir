@@ -36,6 +36,7 @@ try {
     if (!$existing) {
         errorResponse('Patient not found', 404);
     }
+    requirePatientScope($user, $id);
     
     // Build update fields
     $updates = [];
@@ -56,7 +57,7 @@ try {
     ];
     
     foreach ($fields as $dbField => $inputKey) {
-        if (isset($input[$inputKey])) {
+        if (array_key_exists($inputKey, $input)) {
             $value = null;
             if ($inputKey === 'gender') {
                 $value = in_array($input[$inputKey], ['male', 'female', 'other']) ? $input[$inputKey] : 'male';
@@ -64,8 +65,14 @@ try {
                 $value = in_array($input[$inputKey], ['outdoor', 'indoor', 'emergency', 'admitted']) ? $input[$inputKey] : 'outdoor';
             } elseif ($inputKey === 'phone') {
                 $value = sanitizePhone($input[$inputKey]);
+                if ($value !== null && $value !== '' && !preg_match('/^[0-9+() .-]{7,32}$/', $value)) {
+                    errorResponse('Invalid phone number', 422);
+                }
             } elseif ($inputKey === 'email') {
                 $value = sanitizeEmail($input[$inputKey]);
+                if ($value !== null && $value !== '' && !filter_var($value, FILTER_VALIDATE_EMAIL)) {
+                    errorResponse('Invalid email address', 422);
+                }
             } elseif ($inputKey === 'bloodGroup') {
                 $value = $input[$inputKey] === 'unknown' ? null : sanitizeString($input[$inputKey]);
             } elseif ($inputKey === 'registrationComplete') {
@@ -79,7 +86,8 @@ try {
                 }
                 $value = $value ? 1 : 0;
             } else {
-                $value = sanitizeString($input[$inputKey]);
+                $rawValue = $input[$inputKey];
+                $value = $rawValue === null || $rawValue === '' ? null : sanitizeString($rawValue);
             }
             $updates[] = "$dbField = :$dbField";
             $params[":$dbField"] = $value ?: null;
@@ -87,31 +95,60 @@ try {
     }
     
     // Handle numeric fields
-    if (isset($input['weight'])) {
+    if (array_key_exists('weight', $input)) {
+        if ($input['weight'] === null || $input['weight'] === '') {
+            $updates[] = 'weight = NULL';
+        } else {
+        if (!is_numeric($input['weight']) || (float) $input['weight'] < 0) {
+            errorResponse('Invalid weight value', 422);
+        }
         $updates[] = 'weight = :weight';
         $params[':weight'] = floatval($input['weight']) ?: null;
+        }
     }
-    if (isset($input['height'])) {
+    if (array_key_exists('height', $input)) {
+        if ($input['height'] === null || $input['height'] === '') {
+            $updates[] = 'height = NULL';
+        } else {
+        if (!is_numeric($input['height']) || (float) $input['height'] < 0) {
+            errorResponse('Invalid height value', 422);
+        }
         $updates[] = 'height = :height';
         $params[':height'] = floatval($input['height']) ?: null;
+        }
     }
-    if (isset($input['dateOfBirth'])) {
+    if (array_key_exists('dateOfBirth', $input)) {
+        if ($input['dateOfBirth'] === null || $input['dateOfBirth'] === '') {
+            $updates[] = 'date_of_birth = NULL';
+        } else {
+        $dob = (string) $input['dateOfBirth'];
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dob) || strtotime($dob) === false) {
+            errorResponse('Invalid date of birth', 422);
+        }
+        if (strtotime($dob) > time()) {
+            errorResponse('Date of birth cannot be in the future', 422);
+        }
         $updates[] = 'date_of_birth = :date_of_birth';
         $params[':date_of_birth'] = $input['dateOfBirth'] ?: null;
+        }
     }
     
     // Handle JSON fields
-    if (isset($input['allergies'])) {
+    if (array_key_exists('allergies', $input)) {
+        if (!is_array($input['allergies'])) errorResponse('Invalid allergies value', 422);
         $updates[] = 'allergies = :allergies';
         $params[':allergies'] = json_encode($input['allergies']);
     }
-    if (isset($input['chronicConditions'])) {
+    if (array_key_exists('chronicConditions', $input)) {
+        if (!is_array($input['chronicConditions'])) errorResponse('Invalid chronicConditions value', 422);
         $updates[] = 'chronic_conditions = :chronic_conditions';
         $params[':chronic_conditions'] = json_encode($input['chronicConditions']);
     }
-    if (isset($input['pastSurgicalHistory'])) {
+    if (array_key_exists('pastSurgicalHistory', $input)) {
         $updates[] = 'past_surgical_history = :past_surgical_history';
-        $params[':past_surgical_history'] = sanitizeString($input['pastSurgicalHistory']);
+        $params[':past_surgical_history'] = $input['pastSurgicalHistory'] === null || $input['pastSurgicalHistory'] === ''
+            ? null
+            : sanitizeString($input['pastSurgicalHistory']);
     }
     
     if (empty($updates)) {

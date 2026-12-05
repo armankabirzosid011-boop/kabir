@@ -290,6 +290,13 @@ describe("calculator catalog and input validation", () => {
 		).toBe("Enter a valid number.");
 		expect(
 			validateCalculatorInputs(bmi, {
+				weight: "0x46",
+				height: "170",
+				age: "30",
+			}),
+		).toBe("Enter a valid number.");
+		expect(
+			validateCalculatorInputs(bmi, {
 				weight: "0",
 				height: "170",
 				age: "30",

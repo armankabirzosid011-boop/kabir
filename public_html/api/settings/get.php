@@ -17,7 +17,8 @@ $key = getParam('key', '');
 $isPublicSignupFlag = is_string($key)
     && preg_match('/^patient_signup_enabled_[A-Za-z0-9._-]{1,120}$/', $key) === 1;
 if (!$isPublicSignupFlag) {
-    $user = requireAdmin();
+    $user = requireAuth();
+    requirePermission('manage_settings');
 }
 
 try {
