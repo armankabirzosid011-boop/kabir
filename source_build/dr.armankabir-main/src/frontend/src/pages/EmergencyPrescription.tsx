@@ -62,7 +62,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   getPrescriptionHeaderHtml,
@@ -77,7 +77,6 @@ import { useEmailAuth } from "../hooks/useEmailAuth";
 import { appendAuditLog } from "../hooks/useAdminSave";
 import {
   generateRegisterNumber,
-  getDoctorEmail,
   getPrescriptionHeaderImage,
   loadFromStorage,
   storageKey,
@@ -805,77 +804,7 @@ export default function EmergencyPrescription() {
   const [npSaving, setNpSaving] = useState(false);
   const createPatientMutation = useCreatePatient();
 
-  // ── Draft autosave ────────────────────────────────────────────────────────────
-  const draftKey = selectedPatient ? `emrx_draft_${selectedPatient.id}` : null;
-
-  const saveDraft = useCallback(() => {
-    if (!draftKey) return;
-    try {
-      storage.setItem(
-        draftKey,
-        JSON.stringify({
-          cc,
-          hpi,
-          pmh,
-          dh,
-          oe,
-          diagnosis,
-          drugs,
-          adviceText,
-          counselling,
-          followUpDate,
-          validUntil,
-        }),
-      );
-    } catch {
-      /* silent */
-    }
-  }, [
-    draftKey,
-    cc,
-    hpi,
-    pmh,
-    dh,
-    oe,
-    diagnosis,
-    drugs,
-    adviceText,
-    counselling,
-    followUpDate,
-    validUntil,
-  ]);
-
-  const debRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    if (debRef.current) clearTimeout(debRef.current);
-    debRef.current = setTimeout(saveDraft, 1200);
-  }, [saveDraft]);
-
-  // Load draft when patient is selected
-  const patientIdStr = selectedPatient ? String(selectedPatient.id) : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional — only reload on patient change
-  useEffect(() => {
-    if (!selectedPatient || !draftKey) return;
-    try {
-      const raw = storage.getItem(draftKey);
-      if (!raw) return;
-      const d = JSON.parse(raw);
-      if (d.cc) setCc(d.cc);
-      if (d.hpi) setHpi(d.hpi);
-      if (d.pmh) setPmh(d.pmh);
-      if (d.dh) setDh(d.dh);
-      if (d.oe) setOe(d.oe);
-      if (d.diagnosis) setDiagnosis(d.diagnosis);
-      if (d.drugs && Array.isArray(d.drugs) && d.drugs.length > 0)
-        setDrugs(d.drugs);
-      if (d.adviceText) setAdviceText(d.adviceText);
-      if (d.counselling) setCounselling(d.counselling);
-      if (d.followUpDate) setFollowUpDate(d.followUpDate);
-      if (d.validUntil) setValidUntil(d.validUntil);
-    } catch {
-      /* silent */
-    }
-  }, [patientIdStr, draftKey]);
+  // Emergency drafts are intentionally not stored in browser storage.
 
   // ── Duration/follow-up mismatch ───────────────────────────────────────────────
   function parseDays(s: string): number {
@@ -1228,29 +1157,14 @@ export default function EmergencyPrescription() {
         diagnosis: diagnosis.trim() || null,
         medications,
         notes: noteParts.join("\n\n") || null,
+        sourceType: "emergency",
+        status: "issued",
+        advice: adviceText.trim() || null,
+        followUpDate: followUpDate || null,
+        validUntil: validUntil || null,
       });
 
-      // 5. Persist extended fields (valid until, follow-up, counselling, snapshot, emergency flag)
-      const extKey = `prescription_ext_${newRx.id}`;
-      storage.setItem(
-        extKey,
-        JSON.stringify({
-          prescriptionType: "emergency",
-          isNewPatient,
-          validUntil,
-          followUpDate,
-          counselling,
-          finalizedAt: Date.now(),
-          finalizedBy: getDoctorEmail(),
-          chiefComplaintSnapshot: cc.trim(),
-          diagnosisSnapshot: diagnosis.trim(),
-        }),
-      );
-
-      // 6. Clear draft
-      if (draftKey) storage.removeItem(draftKey);
-
-      // 7. Create nurse notification for emergency Rx
+      // 5. Create nurse notification for emergency Rx
       addEmergencyNotification({
         type: "EMERGENCY_RX",
         patientId: selectedPatient.id.toString(),

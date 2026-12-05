@@ -176,6 +176,12 @@ export interface Medication {
   frequency: string;
   duration: string;
   instructions?: string;
+  genericName?: string;
+  strength?: string;
+  doseUnit?: string;
+  quantity?: string;
+  refillCount?: number;
+  timingInstructions?: string;
   drugForm?: string;
   drugName?: string;
   route?: string;
@@ -274,10 +280,22 @@ export interface Prescription {
   id: number;
   patientId: number;
   visitId?: number;
+  appointmentId?: number;
+  admissionId?: number;
   prescriptionDate: string;
   diagnosis?: string;
   medications: Medication[];
   notes?: string;
+  advice?: string;
+  followUpDate?: string;
+  sourceType?: "opd" | "emergency" | "ward" | "follow_up";
+  status?: "draft" | "pending_approval" | "approved" | "issued" | "cancelled" | "superseded" | "changes_requested";
+  referenceNumber?: string;
+  signedBy?: number;
+  signedAt?: string;
+  approvedBy?: number;
+  approvedAt?: string;
+  rejectionFeedback?: string;
   createdAt: string;
 }
 // Appointment type (MySQL schema mapping)

@@ -40,6 +40,99 @@ try {
             $db->exec($statement);
         }
     }
+    $prescriptionColumns = [
+        'status' => "VARCHAR(32) NOT NULL DEFAULT 'issued'",
+        'source_type' => "VARCHAR(32) NOT NULL DEFAULT 'opd'",
+        'appointment_id' => 'INT UNSIGNED NULL',
+        'admission_id' => 'INT UNSIGNED NULL',
+        'draft_owner_user_id' => 'INT UNSIGNED NULL',
+        'prescribed_by' => 'INT UNSIGNED NULL',
+        'created_by' => 'INT UNSIGNED NULL',
+        'approved_by' => 'INT UNSIGNED NULL',
+        'approved_at' => 'DATETIME NULL',
+        'rejected_by' => 'INT UNSIGNED NULL',
+        'rejected_at' => 'DATETIME NULL',
+        'rejection_feedback' => 'TEXT NULL',
+        'signed_by' => 'INT UNSIGNED NULL',
+        'signed_at' => 'DATETIME NULL',
+        'cancelled_by' => 'INT UNSIGNED NULL',
+        'cancelled_at' => 'DATETIME NULL',
+        'cancellation_reason' => 'TEXT NULL',
+        'amended_from_id' => 'INT UNSIGNED NULL',
+        'superseded_by_id' => 'INT UNSIGNED NULL',
+        'submitted_at' => 'DATETIME NULL',
+        'valid_until' => 'DATE NULL',
+        'advice' => 'TEXT NULL',
+        'follow_up_date' => 'DATE NULL',
+        'clinical_notes' => 'TEXT NULL',
+        'reference_number' => 'VARCHAR(64) NULL',
+        'issued_at' => 'DATETIME NULL',
+    ];
+    $existingPrescriptionColumns = $db->query("SHOW COLUMNS FROM prescriptions")->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($prescriptionColumns as $column => $definition) {
+        if (!in_array($column, $existingPrescriptionColumns, true)) {
+            $db->exec("ALTER TABLE prescriptions ADD COLUMN {$column} {$definition}");
+        }
+    }
+    $medicationColumns = [
+        'generic_name' => 'VARCHAR(255) NULL',
+        'strength' => 'VARCHAR(100) NULL',
+        'dose_unit' => 'VARCHAR(50) NULL',
+        'quantity' => 'VARCHAR(100) NULL',
+        'refill_count' => 'INT UNSIGNED NULL',
+        'timing_instructions' => 'TEXT NULL',
+        'drug_name' => 'VARCHAR(255) NULL',
+        'is_controlled' => 'TINYINT(1) NOT NULL DEFAULT 0',
+        'dispensed_as' => 'VARCHAR(32) NULL',
+        'substituted_brand' => 'VARCHAR(255) NULL',
+        'titration_json' => 'TEXT NULL',
+        'prescription_type' => 'VARCHAR(32) NULL',
+    ];
+    $existingMedicationColumns = $db->query("SHOW COLUMNS FROM prescription_medications")->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($medicationColumns as $column => $definition) {
+        if (!in_array($column, $existingMedicationColumns, true)) {
+            $db->exec("ALTER TABLE prescription_medications ADD COLUMN {$column} {$definition}");
+        }
+    }
+    $db->exec("
+        CREATE TABLE IF NOT EXISTS prescription_events (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            prescription_id INT UNSIGNED NOT NULL,
+            actor_user_id INT UNSIGNED NOT NULL,
+            action VARCHAR(32) NOT NULL,
+            reason TEXT NULL,
+            metadata TEXT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_prescription_events_prescription (prescription_id),
+            KEY idx_prescription_events_actor (actor_user_id),
+            KEY idx_prescription_events_created (created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+    $db->exec("
+        CREATE TABLE IF NOT EXISTS medication_administrations (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            patient_id INT UNSIGNED NOT NULL,
+            prescription_id INT UNSIGNED NULL,
+            prescription_medication_id INT UNSIGNED NULL,
+            admission_id INT UNSIGNED NULL,
+            visit_id INT UNSIGNED NULL,
+            administered_by INT UNSIGNED NULL,
+            administered_at DATETIME NULL,
+            scheduled_at DATETIME NULL,
+            status VARCHAR(32) NOT NULL DEFAULT 'given',
+            dose_given VARCHAR(255) NULL,
+            route VARCHAR(50) NULL,
+            notes TEXT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_mar_patient (patient_id),
+            KEY idx_mar_prescription (prescription_id),
+            KEY idx_mar_medication (prescription_medication_id),
+            KEY idx_mar_admission (admission_id),
+            KEY idx_mar_status_time (status, administered_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
     $itemColumns = $db->query("SHOW COLUMNS FROM app_navigation_items")->fetchAll(PDO::FETCH_COLUMN);
     if (!in_array('visibility_mode', $itemColumns, true)) {
         $db->exec(
@@ -63,6 +156,10 @@ try {
         'upload_video'=>'Video','publish_video'=>'Video','archive_video'=>'Video','manage_recommendations'=>'Video',
         'view_finance'=>'Finance','manage_payments'=>'Finance','issue_refunds'=>'Finance','view_financial_reports'=>'Finance',
         'view_ward_rounds'=>'Clinical','create_ward_round'=>'Clinical','finalize_ward_round'=>'Clinical','amend_ward_round'=>'Clinical',
+        'view_prescriptions'=>'Prescriptions','create_prescription'=>'Prescriptions','edit_prescription'=>'Prescriptions',
+        'submit_prescription'=>'Prescriptions','approve_prescription'=>'Prescriptions','issue_prescription'=>'Prescriptions',
+        'amend_prescription'=>'Prescriptions','cancel_prescription'=>'Prescriptions','administer_medication'=>'Prescriptions',
+        'record_mar'=>'Prescriptions',
     ];
     $insertPermission = $db->prepare(
         'INSERT IGNORE INTO admin_permissions (key_name,module_name,description) VALUES (:key,:module,:description)'

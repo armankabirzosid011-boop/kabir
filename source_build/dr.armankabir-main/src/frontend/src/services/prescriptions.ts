@@ -6,7 +6,7 @@
  * CamelCase frontend ↔ camelCase PHP API (with mapper for responses).
  */
 
-import { get, post, del } from '../lib/apiClient';
+import { get, post } from '../lib/apiClient';
 import type { Prescription } from '../types';
 import { mapListFromApi, mapFromApi, type Mapping, toNumber } from '../lib/mappers';
 
@@ -16,10 +16,22 @@ const prescriptionMapping: Mapping<Prescription> = {
   id: 'id',
   patientId: 'patient_id',
   visitId: 'visit_id',
+  appointmentId: 'appointment_id',
+  admissionId: 'admission_id',
   prescriptionDate: 'prescription_date',
   diagnosis: 'diagnosis',
   medications: 'medications',
   notes: 'notes',
+  advice: 'advice',
+  followUpDate: 'follow_up_date',
+  sourceType: 'source_type',
+  status: 'status',
+  referenceNumber: 'reference_number',
+  signedBy: 'signed_by',
+  signedAt: 'signed_at',
+  approvedBy: 'approved_by',
+  approvedAt: 'approved_at',
+  rejectionFeedback: 'rejection_feedback',
   createdAt: 'created_at',
 };
 
@@ -27,7 +39,19 @@ const prescriptionTransforms = {
   id: (v: any) => toNumber(v),
   patientId: (v: any) => toNumber(v),
   visitId: (v: any) => toNumber(v),
-  medications: (v: any) => (Array.isArray(v) ? v : []),
+  medications: (v: any) => (Array.isArray(v) ? v.map((med: Record<string, any>) => ({
+    ...med,
+    drugForm: med.drugForm ?? med.drug_form,
+    genericName: med.genericName ?? med.generic_name,
+    doseUnit: med.doseUnit ?? med.dose_unit,
+    quantity: med.quantity,
+    refillCount: med.refillCount ?? med.refill_count,
+    timingInstructions: med.timingInstructions ?? med.timing_instructions,
+    drugName: med.drugName ?? med.drug_name,
+    isControlled: med.isControlled ?? med.is_controlled,
+    dispensedAs: med.dispensedAs ?? med.dispensed_as,
+    substitutedBrand: med.substitutedBrand ?? med.substituted_brand,
+  })) : []),
 };
 
 // ── Request DTOs ─────────────────────────────────────────────────────────
@@ -35,10 +59,17 @@ const prescriptionTransforms = {
 export interface CreatePrescriptionData {
   patientId: number;
   visitId?: number | null;
+  appointmentId?: number | null;
+  admissionId?: number | null;
   prescriptionDate?: string;
   diagnosis?: string | null;
   medications: import('../types').Medication[];
   notes?: string | null;
+  advice?: string | null;
+  followUpDate?: string | null;
+  sourceType?: 'opd' | 'emergency' | 'ward' | 'follow_up';
+  status?: 'draft' | 'pending_approval' | 'issued';
+  validUntil?: string | null;
 }
 
 export interface UpdatePrescriptionData extends Partial<CreatePrescriptionData> {
@@ -74,10 +105,17 @@ export const prescriptionService = {
     const result = await post<Record<string, any>>('/prescriptions/create.php', {
       patientId: data.patientId,
       visitId: data.visitId ?? null,
+      appointmentId: data.appointmentId ?? null,
+      admissionId: data.admissionId ?? null,
       prescriptionDate: data.prescriptionDate,
       diagnosis: data.diagnosis ?? null,
       medications: data.medications,
       notes: data.notes ?? null,
+      advice: data.advice ?? null,
+      followUpDate: data.followUpDate ?? null,
+      sourceType: data.sourceType ?? 'opd',
+      status: data.status,
+      validUntil: data.validUntil ?? null,
     });
     // create.php returns { id, message } — fetch full record
     const rxId = result?.id;
@@ -95,12 +133,49 @@ export const prescriptionService = {
       diagnosis: data.diagnosis,
       medications: data.medications,
       notes: data.notes,
+      advice: data.advice,
+      followUpDate: data.followUpDate,
+      validUntil: data.validUntil,
     });
   },
 
-  /** Delete a prescription */
-  async delete(id: number, _patientId: number): Promise<void> {
-    await del('/prescriptions/delete.php', { id });
+  /** Cancel a prescription (server creates a history-preserving cancellation) */
+  async cancel(id: number, reason: string): Promise<void> {
+    await post('/prescriptions/delete.php', { id, reason });
+  },
+
+  /** Compatibility wrapper: prescriptions are never hard-deleted. */
+  async delete(id: number, _patientId: number, reason = 'Cancelled from the prescription interface'): Promise<void> {
+    await this.cancel(id, reason);
+  },
+
+  /** Submit, approve, reject, issue, amend or cancel through server-authoritative transitions */
+  async   action(id: number, action: 'submit' | 'approve' | 'reject' | 'request_changes' | 'issue' | 'amend' | 'cancel', data: Record<string, unknown> = {}): Promise<any> {
+    return post<Record<string, any>>('/prescriptions/action.php', { id, action, ...data });
+  },
+
+  async recordAdministration(data: {
+    patientId: number;
+    prescriptionId: number;
+    prescriptionMedicationId: number;
+    admissionId?: number;
+    visitId?: number;
+    scheduledAt?: string;
+    administeredAt?: string;
+    status?: 'given' | 'missed' | 'refused' | 'held' | 'partially_given';
+    doseGiven?: string;
+    route?: string;
+    notes?: string;
+  }): Promise<any> {
+    return post('/prescriptions/administration-create.php', data);
+  },
+
+  async getAdministrationHistory(patientId: number, prescriptionId?: number): Promise<any[]> {
+    const result = await get<any[] | { items: any[] }>('/prescriptions/administration-list.php', {
+      patient_id: String(patientId),
+      ...(prescriptionId ? { prescription_id: String(prescriptionId) } : {}),
+    });
+    return Array.isArray(result) ? result : (result as any).items ?? [];
   },
 
   /** Search prescriptions */

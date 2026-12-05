@@ -9,11 +9,35 @@ $id = (int)($_GET['id'] ?? null);
 if (!$id) errorResponse('Prescription ID is required', 400);
 try {
     $db = Database::getInstance();
-    $stmt = $db->prepare('SELECT pr.*, p.full_name as patient_name, u.full_name as doctor_name FROM prescriptions pr LEFT JOIN patients p ON pr.patient_id = p.id LEFT JOIN users u ON pr.prescribed_by = u.id WHERE pr.id = :id');
+    $stmt = $db->prepare('
+        SELECT pr.*, p.full_name AS patient_name, p.register_number,
+               u.full_name AS doctor_name
+        FROM prescriptions pr
+        LEFT JOIN patients p ON pr.patient_id = p.id
+        LEFT JOIN users u ON COALESCE(pr.signed_by, pr.prescribed_by, pr.created_by) = u.id
+        WHERE pr.id = :id
+    ');
     $stmt->execute([':id' => $id]);
     $prescription = $stmt->fetch();
     if (!$prescription) errorResponse('Prescription not found', 404);
     requirePatientReadScope($user, (int) $prescription['patient_id'], 'view_prescriptions');
+    $medStmt = $db->prepare('
+        SELECT * FROM prescription_medications
+        WHERE prescription_id = :id
+        ORDER BY sort_order ASC, id ASC
+    ');
+    $medStmt->execute([':id' => $id]);
+    $prescription['medications'] = $medStmt->fetchAll();
+
+    $eventStmt = $db->prepare('
+        SELECT pe.*, u.full_name AS actor_name
+        FROM prescription_events pe
+        LEFT JOIN users u ON pe.actor_user_id = u.id
+        WHERE pe.prescription_id = :id
+        ORDER BY pe.created_at ASC, pe.id ASC
+    ');
+    $eventStmt->execute([':id' => $id]);
+    $prescription['events'] = $eventStmt->fetchAll();
     successResponse($prescription);
 } catch (\Exception $e) {
     error_log('Get prescription error: ' . $e->getMessage());
