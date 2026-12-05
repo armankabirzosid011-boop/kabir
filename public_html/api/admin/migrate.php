@@ -40,6 +40,18 @@ try {
             $db->exec($statement);
         }
     }
+    $appointmentPaymentSqlFile = __DIR__ . '/../appointments/payment-migration.sql';
+    $appointmentPaymentSql = file_get_contents($appointmentPaymentSqlFile);
+    if (!is_string($appointmentPaymentSql) || trim($appointmentPaymentSql) === '') {
+        throw new RuntimeException('Appointment Payment migration file is unavailable.');
+    }
+    $appointmentPaymentStatements = preg_split('/;\s*(?:\r?\n|$)/', $appointmentPaymentSql) ?: [];
+    foreach ($appointmentPaymentStatements as $statement) {
+        $statement = trim($statement);
+        if ($statement !== '' && stripos($statement, 'DELIMITER') === false) {
+            $db->exec($statement);
+        }
+    }
     $prescriptionColumns = [
         'status' => "VARCHAR(32) NOT NULL DEFAULT 'issued'",
         'source_type' => "VARCHAR(32) NOT NULL DEFAULT 'opd'",
@@ -160,6 +172,18 @@ try {
         'submit_prescription'=>'Prescriptions','approve_prescription'=>'Prescriptions','issue_prescription'=>'Prescriptions',
         'amend_prescription'=>'Prescriptions','cancel_prescription'=>'Prescriptions','administer_medication'=>'Prescriptions',
         'record_mar'=>'Prescriptions',
+        'view_investigation_catalogue'=>'Investigations','manage_investigation_catalogue'=>'Investigations',
+        'order_investigations'=>'Investigations','view_investigation_orders'=>'Investigations',
+        'enter_investigation_results'=>'Investigations','verify_investigation_results'=>'Investigations',
+        'release_investigation_results'=>'Investigations','cancel_investigation_orders'=>'Investigations',
+        'collect_investigation_samples'=>'Investigations','view_investigation_results'=>'Investigations',
+        'view_finances'=>'Finance','view_all_finances'=>'Finance','process_payments'=>'Finance',
+        'allocate_payments'=>'Finance','request_refunds'=>'Finance','approve_refunds'=>'Finance',
+        'process_refunds'=>'Finance','cancel_invoices'=>'Finance','write_off_invoices'=>'Finance',
+        'manage_financial_configuration'=>'Finance','manage_finances'=>'Finance',
+        'view_appointment_payment'=>'Appointments','view_appointment_fee'=>'Appointments',
+        'manage_appointment_fee'=>'Appointments','create_appointment_invoice'=>'Appointments',
+        'record_appointment_payment'=>'Appointments','apply_appointment_advance'=>'Appointments',
     ];
     $insertPermission = $db->prepare(
         'INSERT IGNORE INTO admin_permissions (key_name,module_name,description) VALUES (:key,:module,:description)'

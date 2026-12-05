@@ -19,6 +19,26 @@ export interface InvestigationData {
   status?: string;
   notes?: string;
   fileUrl?: string;
+  testId?: number;
+  appointmentId?: number;
+  admissionId?: number;
+  encounterId?: number;
+  sourceType?: 'opd' | 'emergency' | 'ward' | 'walk_in' | 'follow_up';
+  priority?: 'routine' | 'urgent' | 'stat';
+  priceSnapshot?: number;
+  idempotencyKey?: string;
+}
+
+export interface InvestigationCatalogueEntry {
+  id: number;
+  test_name: string;
+  test_category?: string | null;
+  description?: string | null;
+  preparation_instructions?: string | null;
+  sample_type?: string | null;
+  turnaround_hours?: number | null;
+  price_snapshot: number;
+  is_active: number;
 }
 
 export const investigationService = {
@@ -41,11 +61,19 @@ export const investigationService = {
   async create(data: InvestigationData): Promise<any> {
     return post<any>('/investigations/create.php', {
       patient_id: data.patientId,
+      test_id: data.testId,
       test_name: data.testName,
       test_category: data.testCategory,
       ordered_by: data.orderedBy,
       ordered_date: data.orderedDate,
       notes: data.notes,
+      appointment_id: data.appointmentId,
+      admission_id: data.admissionId,
+      encounter_id: data.encounterId,
+      source_type: data.sourceType ?? 'opd',
+      priority: data.priority ?? 'routine',
+      price_snapshot: data.priceSnapshot,
+      idempotency_key: data.idempotencyKey,
     });
   },
 
@@ -66,6 +94,15 @@ export const investigationService = {
   /** Delete an investigation */
   async delete(id: number): Promise<void> {
     await del('/investigations/delete.php', { id });
+  },
+
+  async getCatalogue(): Promise<InvestigationCatalogueEntry[]> {
+    const result = await get<{ items: InvestigationCatalogueEntry[] }>('/investigations/catalog.php');
+    return result.items ?? [];
+  },
+
+  async action(id: number, action: 'collect_sample' | 'reject_sample' | 'verify' | 'release' | 'cancel', data: Record<string, unknown> = {}): Promise<any> {
+    return post<any>('/investigations/action.php', { id, action, ...data });
   },
 
   /** Search investigations */

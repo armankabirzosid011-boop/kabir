@@ -15,11 +15,14 @@ import {
   UserSearch,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import InvestigationPaymentComponent from "../components/InvestigationPayment";
 import WalkInInvestigationForm from "../components/WalkInInvestigationForm";
 import { useEmailAuth } from "../hooks/useEmailAuth";
-import { storage } from "../lib/storageAdapter";
+import { useGetAllPatients } from "../hooks/useQueries";
+import { patientIdentityService, type PatientIdentityMatch } from "../services/patientIdentityService";
+import { patientService } from "../services/patients";
+import { toast } from "sonner";
 
 interface PatientEntry {
   id: unknown;
@@ -32,19 +35,6 @@ interface PatientEntry {
   age?: number;
   gender?: string;
   sex?: string;
-}
-
-function loadAllPatients(): PatientEntry[] {
-  const results: PatientEntry[] = [];
-  try {
-    for (let i = 0; i < storage.length; i++) {
-      const k = storage.key(i);
-      if (!k?.startsWith("patients_")) continue;
-      const arr: PatientEntry[] = JSON.parse(storage.getItem(k) || "[]");
-      results.push(...arr);
-    }
-  } catch {}
-  return results;
 }
 
 function getPatientIdStr(p: PatientEntry): string {
@@ -69,12 +59,21 @@ type Mode = "walkin" | "registered";
 
 export default function InvestigationPaymentPage() {
   const { currentDoctor } = useEmailAuth();
+  const patientsQuery = useGetAllPatients();
   const [mode, setMode] = useState<Mode>("walkin");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<PatientEntry | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const [walkInName, setWalkInName] = useState("");
+  const [walkInPhone, setWalkInPhone] = useState("");
+  const [walkInPatient, setWalkInPatient] = useState<PatientEntry | null>(null);
+  const [walkInMatches, setWalkInMatches] = useState<PatientIdentityMatch[]>([]);
+  const [walkInSearching, setWalkInSearching] = useState(false);
 
-  const patients = loadAllPatients();
+  const patients = useMemo(
+    () => (patientsQuery.data ?? []) as unknown as PatientEntry[],
+    [patientsQuery.data],
+  );
   const filtered = search.trim()
     ? patients.filter((p) => {
         const name = (p.fullName ?? p.name ?? "").toLowerCase();
@@ -87,6 +86,52 @@ export default function InvestigationPaymentPage() {
   const doctorLabel = currentDoctor
     ? `${currentDoctor.designation ?? ""} ${currentDoctor.name}`.trim()
     : undefined;
+
+  async function searchWalkInIdentity() {
+    if (!walkInName.trim() && !walkInPhone.trim()) {
+      toast.error("Enter the walk-in patient's name or phone");
+      return;
+    }
+    setWalkInSearching(true);
+    try {
+      const result = await patientIdentityService.match({
+        phone: walkInPhone.trim() || undefined,
+      });
+      setWalkInMatches(result.matches);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to search patient identity");
+    } finally {
+      setWalkInSearching(false);
+    }
+  }
+
+  async function registerWalkInIdentity() {
+    if (!walkInName.trim()) {
+      toast.error("Patient name is required");
+      return;
+    }
+    try {
+      const patient = await patientService.create({
+        fullName: walkInName.trim(),
+        phone: walkInPhone.trim() || null,
+        gender: "male",
+        patientType: "outdoor",
+        registrationComplete: false,
+        registrationSource: "walk_in_investigation",
+      });
+      setWalkInPatient({
+        id: patient.id,
+        fullName: patient.fullName,
+        registerNumber: patient.registerNumber,
+        phone: patient.phone,
+        gender: patient.gender,
+      });
+      setWalkInMatches([]);
+      toast.success("Walk-in patient identity registered");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to register patient");
+    }
+  }
 
   return (
     <div
@@ -152,7 +197,77 @@ export default function InvestigationPaymentPage() {
 
       {/* ── WALK-IN MODE ── */}
       {mode === "walkin" && (
-        <WalkInInvestigationForm doctorName={doctorLabel} />
+        <div className="space-y-4">
+          <div className="bg-card border border-border rounded-2xl p-4 space-y-3">
+            <p className="text-sm font-semibold">Walk-in patient identity</p>
+            {walkInPatient ? (
+              <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2">
+                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                <div className="flex-1">
+                  <p className="font-semibold text-emerald-900">{walkInPatient.fullName}</p>
+                  {walkInPatient.registerNumber && (
+                    <p className="text-xs text-emerald-700">{walkInPatient.registerNumber}</p>
+                  )}
+                </div>
+                <Button variant="outline" size="sm" onClick={() => setWalkInPatient(null)}>Change</Button>
+              </div>
+            ) : (
+              <>
+                <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto]">
+                  <Input
+                    value={walkInName}
+                    onChange={(event) => setWalkInName(event.target.value)}
+                    placeholder="Patient name"
+                  />
+                  <Input
+                    value={walkInPhone}
+                    onChange={(event) => setWalkInPhone(event.target.value)}
+                    placeholder="Phone"
+                  />
+                  <Button onClick={searchWalkInIdentity} disabled={walkInSearching}>
+                    {walkInSearching ? "Searching..." : "Search identity"}
+                  </Button>
+                </div>
+                {walkInMatches.length > 0 && (
+                  <div className="space-y-2">
+                    {walkInMatches.map((match) => (
+                      <button
+                        type="button"
+                        key={match.id}
+                        className="w-full flex items-center rounded-xl border p-3 text-left hover:border-blue-400"
+                        onClick={() => setWalkInPatient({
+                          id: match.id,
+                          fullName: match.full_name,
+                          registerNumber: match.register_number ?? undefined,
+                          phone: match.phone ?? undefined,
+                          gender: match.gender,
+                        })}
+                      >
+                        <div className="flex-1">
+                          <p className="font-semibold">{match.full_name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {[match.register_number, match.phone].filter(Boolean).join(" · ") ||
+                              "Existing patient"}
+                          </p>
+                        </div>
+                        <Badge variant="outline">Confirm existing</Badge>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {walkInMatches.length === 0 && (
+                  <Button variant="outline" onClick={registerWalkInIdentity}>
+                    Register this walk-in patient
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+          <WalkInInvestigationForm
+            doctorName={doctorLabel}
+            patientId={walkInPatient ? Number(walkInPatient.id) : undefined}
+          />
+        </div>
       )}
 
       {/* ── REGISTERED PATIENT MODE ── */}

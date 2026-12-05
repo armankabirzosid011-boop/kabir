@@ -14,6 +14,21 @@ try {
     $inv = $stmt->fetch();
     if (!$inv) errorResponse('Investigation not found', 404);
     requirePatientReadScope($user, (int) $inv['patient_id'], 'view_results');
+    $canViewClinicalResults = hasPermission($user, 'view_investigation_results')
+        || hasPermission($user, 'view_results');
+    $resultStmt = $db->prepare("
+        SELECT * FROM investigation_results
+        WHERE investigation_id=:id
+          AND (:can_view = 1 OR released_at IS NOT NULL)
+        ORDER BY id DESC
+    ");
+    $resultStmt->execute([':id' => $id, ':can_view' => $canViewClinicalResults ? 1 : 0]);
+    $inv['results'] = $resultStmt->fetchAll();
+    if (!$canViewClinicalResults) {
+        foreach ($inv['results'] as &$result) {
+            unset($result['entered_by'], $result['verified_by']);
+        }
+    }
     successResponse($inv);
 } catch (\Exception $e) {
     error_log('Get investigation error: ' . $e->getMessage());

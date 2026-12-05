@@ -94,6 +94,41 @@ export interface CreatePublicAppointmentRequest {
 }
 
 export const appointmentService = {
+  /** Central appointment payment operations */
+  async getPaymentList(params: { date?: string; doctorId?: number; paymentStatus?: string; search?: string } = {}): Promise<any[]> {
+    const result = await get<{ items: any[] }>('/appointments/payment.php', {
+      action: 'list',
+      date: params.date,
+      doctor_id: params.doctorId,
+      payment_status: params.paymentStatus,
+      search: params.search,
+      limit: 200,
+    });
+    return result.items ?? [];
+  },
+  async getPaymentDetail(appointmentId: number): Promise<any> {
+    return get<any>('/appointments/payment.php', { action: 'detail', appointment_id: String(appointmentId) });
+  },
+  async ensurePaymentInvoice(appointmentId: number): Promise<any> {
+    return post<any>('/appointments/payment.php', { action: 'ensure_invoice', appointment_id: appointmentId });
+  },
+  async recordPayment(appointmentId: number, amount: number, paymentMethod: string, idempotencyKey: string): Promise<any> {
+    return post<any>('/appointments/payment.php', {
+      action: 'record_payment',
+      appointment_id: appointmentId,
+      amount,
+      payment_method: paymentMethod,
+      idempotency_key: idempotencyKey,
+    });
+  },
+  async applyAdvance(appointmentId: number, advancePaymentId: number, amount: number): Promise<any> {
+    return post<any>('/appointments/payment.php', {
+      action: 'apply_advance',
+      appointment_id: appointmentId,
+      advance_payment_id: advancePaymentId,
+      amount,
+    });
+  },
   /** Submit a public booking request without exposing patient lookups. */
   async submitPublicRequest(data: CreatePublicAppointmentRequest): Promise<{ id: number }> {
     return post<{ id: number }>('/appointments/public_create.php', {

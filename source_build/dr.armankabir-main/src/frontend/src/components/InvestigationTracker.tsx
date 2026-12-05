@@ -24,11 +24,12 @@ import {
   Plus,
   TestTube,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { buildWhatsAppUrl, normalisePhone } from "../lib/whatsappTemplates";
 import type { StaffRole } from "../types";
 import { storage } from "../lib/storageAdapter";
+import { investigationService } from "../services/investigations";
 
 export type InvStatus = "ordered" | "sample_collected" | "report_collected";
 
@@ -522,6 +523,32 @@ export default function InvestigationTracker({
   );
   const [expandedResultId, setExpandedResultId] = useState<string | null>(null);
 
+  useEffect(() => {
+    investigationService.getByPatient(Number(patientId))
+      .then((orders) => {
+        setInvestigations(orders.map((order: any) => ({
+          id: String(order.id),
+          name: order.test_name,
+          orderedAt: order.ordered_at ?? order.created_at ?? new Date().toISOString(),
+          orderedBy: order.ordered_by_name ?? "Clinic",
+          status: order.status === 'sample_collected' ? 'sample_collected'
+            : order.status === 'released' || order.status === 'completed' ? 'report_collected'
+            : 'ordered',
+          result: Array.isArray(order.results) && order.results[0]?.result_value
+            ? {
+                value: String(order.results[0].result_value),
+                unit: order.results[0].unit ?? '',
+                referenceRange: order.results[0].reference_range ?? '',
+                interpretation: 'Normal',
+                recordedAt: order.results[0].recorded_at ?? '',
+                recordedBy: '',
+              }
+            : undefined,
+        })));
+      })
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Unable to load investigation history"));
+  }, [patientId]);
+
   // Role permission check
   const canChangeStatus =
     viewerRole === "consultant_doctor" ||
@@ -535,7 +562,6 @@ export default function InvestigationTracker({
 
   function persist(updated: TrackedInvestigation[]) {
     setInvestigations(updated);
-    saveTrackedInvestigations(patientId, updated);
   }
 
   function updateStatus(id: string, status: InvStatus) {
@@ -550,6 +576,18 @@ export default function InvestigationTracker({
         : inv,
     );
     persist(updated);
+    const serverStatus = status === 'sample_collected'
+      ? 'collect_sample'
+      : status === 'report_collected'
+        ? 'release'
+        : 'update-status';
+    if (serverStatus === 'collect_sample' || serverStatus === 'release') {
+      investigationService.action(Number(id), serverStatus)
+        .catch((error) => toast.error(error instanceof Error ? error.message : 'Unable to update investigation'));
+    } else {
+      investigationService.updateStatus(Number(id), status)
+        .catch((error) => toast.error(error instanceof Error ? error.message : 'Unable to update investigation'));
+    }
 
     if (status === "report_collected") {
       toast.success(
@@ -575,10 +613,22 @@ export default function InvestigationTracker({
     persist(updated);
     setExpandedResultId(null);
     toast.success("Result saved");
+    investigationService.updateResult(Number(id), result.value, result.recordedAt)
+      .catch((error) => toast.error(error instanceof Error ? error.message : 'Unable to save investigation result'));
   }
 
   function addInvestigation(inv: TrackedInvestigation) {
-    persist([...investigations, inv]);
+    investigationService.create({
+      patientId: Number(patientId),
+      testName: inv.name,
+      orderedBy: currentUser,
+      sourceType: 'opd',
+      priority: 'routine',
+      idempotencyKey: `${patientId}:${inv.name}:${Date.now()}`,
+    }).then((created) => {
+      persist([{ ...inv, id: String(created.id ?? inv.id) }, ...investigations]);
+      toast.success('Investigation order created');
+    }).catch((error) => toast.error(error instanceof Error ? error.message : 'Unable to create investigation'));
   }
 
   function buildReportReadyLink(inv: TrackedInvestigation): string {

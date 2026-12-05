@@ -41,6 +41,7 @@ import {
   sendReceiptWhatsApp,
   triggerReceiptPrint,
 } from "./MoneyReceipt";
+import { investigationService } from "../services/investigations";
 
 // ── Storage helpers ──────────────────────────────────────────────────────────
 
@@ -600,12 +601,10 @@ function NewPaymentView({
 }: InvestigationPaymentProps & {
   onReceiptGenerated: (r: MoneyReceiptData) => void;
 }) {
-  const rates = loadInvestigationRates();
+  const [rates, setRates] = useState<InvestigationRate[]>([]);
   const [selected, setSelected] = useState<
     Record<string, { checked: boolean; qty: number }>
-  >(() =>
-    Object.fromEntries(rates.map((r) => [r.id, { checked: false, qty: 1 }])),
-  );
+  >({});
   const [discountRate, setDiscountRate] = useState(0);
   const [finalOverride, setFinalOverride] = useState<string>("");
   const [isPartial, setIsPartial] = useState(false);
@@ -616,43 +615,21 @@ function NewPaymentView({
   const [invoiceStep, setInvoiceStep] = useState<"form" | "invoice" | "paid">(
     "form",
   );
-  const [csvRates, setCsvRates] = useState<{ name: string; rate: number }[]>(
-    [],
-  );
   useEffect(() => {
-    fetch("/assets/investigation-rates.csv")
-      .then((r) => (r.ok ? r.text() : Promise.reject()))
-      .then((text) => {
-        const parsed = text
-          .trim()
-          .split(/\r?\n/)
-          .slice(1)
-          .map((line) => {
-            const i = line.lastIndexOf(",");
-            return {
-              name: line.slice(0, i).replace(/^"|"$/g, "").trim(),
-              rate: Number.parseFloat(line.slice(i + 1)) || 0,
-            };
-          })
-          .filter((r) => r.name && r.rate > 0);
-        setCsvRates(parsed);
+    investigationService.getCatalogue()
+      .then((items) => {
+        const catalogueRates = items.map((item) => ({
+          id: String(item.id),
+          name: item.test_name,
+          rate: Number(item.price_snapshot),
+        }));
+        setRates(catalogueRates);
+        setSelected(Object.fromEntries(catalogueRates.map((item) => [item.id, { checked: false, qty: 1 }])));
       })
-      .catch(() => {});
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Unable to load investigation catalogue"));
   }, []);
 
-  // Merge CSV rates with localStorage rates (localStorage takes precedence)
-  const localNames = new Set(rates.map((r) => r.name?.toLowerCase()));
-  const mergedRates = [
-    ...rates,
-    ...csvRates
-      .filter((r) => !localNames.has(r.name.toLowerCase()))
-      .map((r) => ({
-        id: `csv_${r.name}`,
-        name: r.name,
-        rate: r.rate,
-        category: "Imported",
-      })),
-  ];
+  const mergedRates = rates;
 
   const checkedRates = mergedRates.filter((r) => selected[r.id]?.checked);
   const subtotal = checkedRates.reduce(
@@ -744,11 +721,25 @@ function NewPaymentView({
     };
 
     saveReceiptToStore(receipt);
+    Promise.all(checkedRates.map((item) =>
+      investigationService.create({
+        patientId: Number(patientId),
+        testId: Number(item.id),
+        testName: item.name,
+        orderedBy: doctorName,
+        sourceType: "opd",
+        priority: "routine",
+        priceSnapshot: item.rate,
+        idempotencyKey: `${patientId}:${item.id}:${receipt.receiptNumber}`,
+      }),
+    ))
+      .then(() => toast.success("Central investigation orders created"))
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Unable to create investigation orders"));
     toast.success(`Receipt ${receipt.receiptNumber} generated`);
     onReceiptGenerated(receipt);
   }
 
-  if (rates.length === 0 && csvRates.length === 0) {
+  if (rates.length === 0) {
     return (
       <div
         className="flex flex-col items-center justify-center py-16 text-muted-foreground gap-3 text-center"

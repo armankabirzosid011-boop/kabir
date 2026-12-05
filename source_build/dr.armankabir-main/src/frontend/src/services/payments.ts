@@ -72,4 +72,23 @@ export const paymentService = {
     const result = await get<{ items: any[] }>('/invoices/list.php', patientId ? { patient_id: patientId } : undefined);
     return result.items ?? [];
   },
+
+  async allocate(data: { paymentId: number; invoiceId: number; amount: number }): Promise<any> {
+    return post<any>('/payments/allocate.php', {
+      payment_id: data.paymentId,
+      invoice_id: data.invoiceId,
+      amount: data.amount,
+    });
+  },
+
+  async refund(data: { paymentId: number; invoiceId?: number; amount: number; reason: string; action?: 'request' | 'approve' | 'process'; refundId?: number }): Promise<any> {
+    return post<any>('/payments/refund.php', {
+      payment_id: data.paymentId,
+      invoice_id: data.invoiceId,
+      amount: data.amount,
+      reason: data.reason,
+      action: data.action ?? 'request',
+      refund_id: data.refundId,
+    });
+  },
 };

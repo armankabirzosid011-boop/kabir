@@ -23,16 +23,36 @@ requirePatientReadScope($user, $patientId, 'view_results');
 try {
     $db = Database::getInstance();
     
+    $canViewClinicalResults = hasPermission($user, 'view_investigation_results')
+        || hasPermission($user, 'view_results');
     $stmt = $db->prepare('
         SELECT i.*, u.full_name as ordered_by_name,
-               (SELECT JSON_ARRAYAGG(JSON_OBJECT("id", ir.id, "parameter_name", ir.parameter_name, "result_value", ir.result_value, "reference_range", ir.reference_range, "unit", ir.unit, "is_abnormal", ir.is_abnormal, "recorded_at", ir.recorded_at))
-                FROM investigation_results ir WHERE ir.investigation_id = i.id) as results
+               (SELECT JSON_ARRAYAGG(JSON_OBJECT(
+                   "id", ir.id,
+                   "parameter_name", ir.parameter_name,
+                   "result_value", ir.result_value,
+                   "reference_range", ir.reference_range,
+                   "unit", ir.unit,
+                   "is_abnormal", ir.is_abnormal,
+                   "recorded_at", ir.recorded_at,
+                   "verification_status", ir.verification_status,
+                   "verified_at", ir.verified_at,
+                   "released_at", ir.released_at,
+                   "attachment_name", ir.attachment_name
+               ))
+                FROM investigation_results ir
+                WHERE ir.investigation_id = i.id
+                  AND (:can_view = 1 OR ir.released_at IS NOT NULL)
+               ) as results
         FROM investigations i
         LEFT JOIN users u ON i.ordered_by = u.id
         WHERE i.patient_id = :patient_id
         ORDER BY i.ordered_at DESC
     ');
-    $stmt->execute([':patient_id' => $patientId]);
+    $stmt->execute([
+        ':patient_id' => $patientId,
+        ':can_view' => $canViewClinicalResults ? 1 : 0,
+    ]);
     $investigations = $stmt->fetchAll();
     
     foreach ($investigations as &$inv) {

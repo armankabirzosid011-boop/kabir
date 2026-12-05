@@ -14,14 +14,14 @@ import {
   Search,
   User,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import type {
   InvestigationLineItem,
+  InvestigationRate,
   MoneyReceiptData,
   PaymentMethod,
 } from "../types";
-import { loadInvestigationRates } from "./InvestigationPayment";
 import {
   PartialPaymentFields,
   PaymentMethodSelector,
@@ -30,6 +30,7 @@ import {
   sendReceiptWhatsApp,
 } from "./MoneyReceipt";
 import WalkInReceiptModal from "./WalkInReceiptModal";
+import { investigationService } from "../services/investigations";
 
 // ── Today ISO ────────────────────────────────────────────────────────────────────
 function todayIso(): string {
@@ -39,11 +40,22 @@ function todayIso(): string {
 // ── Props ─────────────────────────────────────────────────────────────────────
 interface Props {
   doctorName?: string;
+  patientId?: number;
 }
 
 // ── Component ────────────────────────────────────────────────────────────────────
-export default function WalkInInvestigationForm({ doctorName }: Props) {
-  const rates = loadInvestigationRates();
+export default function WalkInInvestigationForm({ doctorName, patientId }: Props) {
+  const [rates, setRates] = useState<InvestigationRate[]>([]);
+
+  useEffect(() => {
+    investigationService.getCatalogue()
+      .then((items) => setRates(items.map((item) => ({
+        id: String(item.id),
+        name: item.test_name,
+        rate: Number(item.price_snapshot),
+      }))))
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Unable to load investigation catalogue"));
+  }, []);
 
   // Patient fields
   const [patientName, setPatientName] = useState("");
@@ -144,6 +156,10 @@ export default function WalkInInvestigationForm({ doctorName }: Props) {
   }
 
   function handleGenerateReceipt() {
+    if (!patientId) {
+      toast.error("Match or register the walk-in patient before creating investigation orders");
+      return;
+    }
     if (!paymentMethod) {
       toast.error("Please select a payment method");
       return;
@@ -179,6 +195,24 @@ export default function WalkInInvestigationForm({ doctorName }: Props) {
       investigations,
     };
     saveReceiptToStore(r);
+    const idempotencyPrefix = `${patientId}:${investigationDate}:${Date.now()}`;
+    Promise.all(
+      checkedRates.map((item) =>
+        investigationService.create({
+          patientId,
+          testId: Number(item.id),
+          testName: item.name,
+          testCategory: undefined,
+          orderedBy: doctorField || undefined,
+          orderedDate: investigationDate,
+          sourceType: "walk_in",
+          priority: "routine",
+          priceSnapshot: item.rate,
+          idempotencyKey: `${idempotencyPrefix}:${item.name}`,
+        }),
+      ),
+    ).then(() => toast.success("Central investigation orders created"))
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Unable to create central investigation orders"));
     setReceipt(r);
     setStep("done");
     setShowReceiptModal(true);
