@@ -27,6 +27,16 @@ try {
     
     $where = 'WHERE patient_id = :patient_id';
     $params = [':patient_id' => $patientId];
+    if (($user['session_type'] ?? '') === 'patient') {
+        $where .= " AND state IN ('finalized','quick_review')";
+        $where .= " AND (patient_visible = 1)";
+    }
+    $where .= " AND (deleted_at IS NULL)";
+    $noteDate = trim((string)getParam('note_date', getParam('date', '')));
+    if ($noteDate !== '') {
+        $where .= ' AND note_date = :note_date';
+        $params[':note_date'] = $noteDate;
+    }
     
     if ($noteType) {
         $where .= ' AND note_type = :note_type';

@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS discharge_summaries (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    admission_id INT UNSIGNED NOT NULL,
+    patient_id INT UNSIGNED NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'draft',
+    admitting_diagnosis TEXT NULL,
+    final_diagnosis TEXT NULL,
+    procedures_text TEXT NULL,
+    hospital_course TEXT NULL,
+    discharge_medications JSON NULL,
+    advice_text TEXT NULL,
+    follow_up_date DATE NULL,
+    discharge_date DATETIME NULL,
+    created_by INT UNSIGNED NULL,
+    finalized_by INT UNSIGNED NULL,
+    finalized_at DATETIME NULL,
+    withdrawn_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY ux_discharge_summary_admission (admission_id),
+    KEY idx_discharge_summary_patient_status (patient_id,status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

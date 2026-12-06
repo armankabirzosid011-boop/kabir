@@ -1624,43 +1624,64 @@ function AccountSettingsTab({
   const { updatePatientCredentials } = useEmailAuth();
   const [acctNewPhone, setAcctNewPhone] = useState("");
   const [acctNewPassword, setAcctNewPassword] = useState("");
-  const [showPasswordPlain, setShowPasswordPlain] = useState(false);
+  const [acctCurrentPassword, setAcctCurrentPassword] = useState("");
   const [signUpEnabledState, setSignUpEnabledState] = useState<boolean | null>(
     null,
   );
 
-  const signUpEnabled =
-    signUpEnabledState !== null
-      ? signUpEnabledState
-      : registerNo
-        ? isSignUpEnabled(registerNo)
-        : false;
+  const [signUpLoading, setSignUpLoading] = useState(false);
+  const signUpEnabled = signUpEnabledState ?? false;
+
+  useEffect(() => {
+    if (!registerNo) {
+      setSignUpEnabledState(false);
+      return;
+    }
+    let active = true;
+    isSignUpEnabled(registerNo).then((enabled) => {
+      if (active) setSignUpEnabledState(enabled);
+    });
+    return () => {
+      active = false;
+    };
+  }, [registerNo]);
 
   const handleToggleSignUp = (checked: boolean) => {
     if (!registerNo) return;
-    setSignUpEnabled(registerNo, checked);
-    setSignUpEnabledState(checked);
-    toast.success(
-      checked
-        ? "Sign-up enabled for this patient"
-        : "Sign-up disabled for this patient",
-    );
+    setSignUpLoading(true);
+    setSignUpEnabled(registerNo, checked)
+      .then(() => {
+        setSignUpEnabledState(checked);
+        toast.success(checked ? "Sign-up enabled for this patient" : "Sign-up disabled for this patient");
+      })
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Unable to update sign-up setting"))
+      .finally(() => setSignUpLoading(false));
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!registerNo) return;
     if (!acctNewPhone && !acctNewPassword) {
       toast.error("Enter a new phone or password to save");
       return;
     }
-    updatePatientCredentials(
-      registerNo,
-      acctNewPhone || undefined,
-      acctNewPassword || undefined,
-    );
-    setAcctNewPhone("");
-    setAcctNewPassword("");
-    toast.success("Credentials updated");
+    if (currentRole === "patient" && acctNewPassword && !acctCurrentPassword) {
+      toast.error("Enter your current password");
+      return;
+    }
+    try {
+      await updatePatientCredentials(
+        registerNo,
+        acctNewPhone || undefined,
+        acctNewPassword || undefined,
+        currentRole === "patient" ? acctCurrentPassword || undefined : undefined,
+      );
+      setAcctNewPhone("");
+      setAcctNewPassword("");
+      setAcctCurrentPassword("");
+      toast.success("Credentials updated");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to update credentials");
+    }
   };
 
   const [newReminderDrug, setNewReminderDrug] = useState("");
@@ -1682,34 +1703,7 @@ function AccountSettingsTab({
                   <span className="font-medium">Current mobile:</span>{" "}
                   <span className="font-mono">{linkedAccount.phone}</span>
                 </p>
-                <div className="flex items-center gap-2">
-                  <span className="font-medium text-blue-800">Password:</span>
-                  <span className="font-mono text-blue-700">
-                    {showPasswordPlain
-                      ? (() => {
-                          try {
-                            return (
-                              atob(linkedAccount.passwordHash).split("::")[1] ??
-                              "••••"
-                            );
-                          } catch {
-                            return "••••";
-                          }
-                        })()
-                      : "••••••••"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowPasswordPlain(!showPasswordPlain)}
-                    className="text-blue-500 hover:text-blue-700"
-                  >
-                    {showPasswordPlain ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
-                    )}
-                  </button>
-                </div>
+                <p className="text-blue-800"><span className="font-medium">Password:</span> Hidden for security</p>
               </div>
             )}
             <div>
@@ -1756,6 +1750,7 @@ function AccountSettingsTab({
               <Switch
                 checked={signUpEnabled}
                 onCheckedChange={handleToggleSignUp}
+                disabled={signUpLoading}
                 data-ocid="patient_dashboard.account.toggle"
               />
             </div>
@@ -1774,38 +1769,26 @@ function AccountSettingsTab({
               <span className="font-medium">Mobile:</span>{" "}
               <span className="font-mono">{patientAccount.phone}</span>
             </p>
-            <div className="flex items-center gap-2">
-              <span className="font-medium text-teal-800">Password:</span>
-              <span className="font-mono text-teal-700">
-                {showPasswordPlain
-                  ? (() => {
-                      try {
-                        return (
-                          atob(patientAccount.passwordHash).split("::")[1] ??
-                          "••••"
-                        );
-                      } catch {
-                        return "••••";
-                      }
-                    })()
-                  : "••••••••"}
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowPasswordPlain(!showPasswordPlain)}
-                className="text-teal-500 hover:text-teal-700"
-              >
-                {showPasswordPlain ? (
-                  <EyeOff className="w-4 h-4" />
-                ) : (
-                  <Eye className="w-4 h-4" />
-                )}
-              </button>
-            </div>
+            <p className="text-teal-800"><span className="font-medium">Password:</span> Hidden for security</p>
           </div>
           <p className="text-xs text-gray-500">
-            Contact the clinic to update your credentials.
+            Update your own phone number or password.
           </p>
+          <div className="mt-3 space-y-3">
+            <div>
+              <Label className="text-xs">New Mobile Number</Label>
+              <Input value={acctNewPhone} onChange={(event) => setAcctNewPhone(event.target.value)} placeholder="01XXXXXXXXX" type="tel" className="mt-1" />
+            </div>
+            <div>
+              <Label className="text-xs">Current Password</Label>
+              <Input value={acctCurrentPassword} onChange={(event) => setAcctCurrentPassword(event.target.value)} type="password" className="mt-1" />
+            </div>
+            <div>
+              <Label className="text-xs">New Password</Label>
+              <Input value={acctNewPassword} onChange={(event) => setAcctNewPassword(event.target.value)} type="password" className="mt-1" />
+            </div>
+            <Button size="sm" className="bg-teal-600 text-white" onClick={handleSave}>Update My Credentials</Button>
+          </div>
         </div>
       )}
 

@@ -61,6 +61,11 @@ function authorizeApiEndpoint(array $user): void {
         && strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'GET') {
         return;
     }
+    if ($role === 'patient'
+        && str_starts_with($endpoint, 'chat/')
+        && in_array(strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')), ['GET','POST'], true)) {
+        return;
+    }
 
     if ($role === 'admin_content') {
         $allowed = [
@@ -96,6 +101,12 @@ function authorizeApiEndpoint(array $user): void {
         'patients/timeline.php',
         'patients/submissions.php',
         'advice/index.php',
+        'chat/conversations-list.php',
+        'chat/conversation-create.php',
+        'chat/messages-list.php',
+        'chat/message-send.php',
+        'chat/mark-read.php',
+        'chat/unread-count.php',
     ];
     if ($role === 'patient'
         && in_array($endpoint, $patientScopedReads, true)
@@ -144,6 +155,7 @@ function authorizeApiEndpoint(array $user): void {
         'admissions/list.php' => ['view_admissions'],
         'admissions/create.php' => ['admit_patient'],
         'admissions/discharge.php' => ['discharge_patient'],
+        'admissions/discharge-summary.php' => ['discharge_patient', 'view_admissions'],
         'prescriptions/list.php' => ['view_prescriptions'],
         'prescriptions/get.php' => ['view_prescriptions'],
         'prescriptions/create.php' => ['create_prescription'],
@@ -177,6 +189,12 @@ function authorizeApiEndpoint(array $user): void {
         'patients/family-history.php' => ['view_patients', 'manage_patient_records'],
         'patients/referrals.php' => ['view_patients', 'create_referral'],
         'advice/index.php' => ['manage_patient_records', 'view_assigned_patients', 'view_all_patients', 'view_patients'],
+        'chat/conversations-list.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients', 'manage_patient_records'],
+        'chat/conversation-create.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients', 'manage_patient_records'],
+        'chat/messages-list.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients', 'manage_patient_records'],
+        'chat/message-send.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients', 'manage_patient_records'],
+        'chat/mark-read.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients', 'manage_patient_records'],
+        'chat/unread-count.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients', 'manage_patient_records'],
         'patients/overview-migrate.php' => ['manage_patient_records'],
         'visits/list.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients'],
         'visits/get.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients'],
@@ -203,10 +221,16 @@ function authorizeApiEndpoint(array $user): void {
         'clinical/observations-list.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients'],
         'clinical/encounters-create.php' => ['create_visit'],
         'clinical/notes-create.php' => ['create_visit'],
+        'clinical/notes-update.php' => ['edit_visit'],
+        'clinical/progress-create.php' => ['create_visit'],
+        'clinical/progress-update.php' => ['edit_visit'],
+        'clinical/progress-finalize.php' => ['finalize_diagnosis', 'approve_prescription'],
+        'clinical/progress-amend.php' => ['edit_visit', 'finalize_diagnosis'],
         'clinical/notes-delete.php' => ['edit_visit'],
         'clinical/orders-create.php' => ['order_investigations'],
         'clinical/orders-delete.php' => ['order_investigations'],
         'clinical/observations-create.php' => ['record_vitals', 'verify_vitals'],
+        'handover/index.php' => ['create_handover', 'edit_visit', 'view_assigned_patients', 'view_all_patients', 'view_patients'],
         'beds/list.php' => ['view_beds'],
         'beds/create.php' => ['manage_beds'],
         'beds/assign.php' => ['manage_beds'],

@@ -71,8 +71,6 @@ export interface ProblemItem {
 }
 
 const COMPLAINTS_KEY_PREFIX = "medicare_complaints_";
-const DAILY_PROGRESS_KEY_PREFIX = "daily_progress_";
-const PROBLEM_LIST_KEY_PREFIX = "problem_list_";
 
 export function loadComplaints(patientId: string): ComplaintEntry[] {
   try {
@@ -92,48 +90,6 @@ export function saveComplaints(
   );
 }
 
-
-export function loadDailyProgress(
-  doctorEmail: string,
-  patientId: string,
-): SoapEntry[] {
-  try {
-    const key = `${DAILY_PROGRESS_KEY_PREFIX}${doctorEmail}_${patientId}`;
-    const raw = storage.getItem(key);
-    if (raw) return JSON.parse(raw) as SoapEntry[];
-  } catch {}
-  return [];
-}
-
-export function saveDailyProgress(
-  doctorEmail: string,
-  patientId: string,
-  entries: SoapEntry[],
-): void {
-  const key = `${DAILY_PROGRESS_KEY_PREFIX}${doctorEmail}_${patientId}`;
-  storage.setItem(key, JSON.stringify(entries));
-}
-
-export function loadProblemList(
-  doctorEmail: string,
-  patientId: string,
-): ProblemItem[] {
-  try {
-    const key = `${PROBLEM_LIST_KEY_PREFIX}${doctorEmail}_${patientId}`;
-    const raw = storage.getItem(key);
-    if (raw) return JSON.parse(raw) as ProblemItem[];
-  } catch {}
-  return [];
-}
-
-export function saveProblemList(
-  doctorEmail: string,
-  patientId: string,
-  items: ProblemItem[],
-): void {
-  const key = `${PROBLEM_LIST_KEY_PREFIX}${doctorEmail}_${patientId}`;
-  storage.setItem(key, JSON.stringify(items));
-}
 
 // ── Vaccination Records ───────────────────────────────────────────────────────
 
@@ -297,16 +253,7 @@ export function autoLinkEmergencyRxToInpatientChart(
       const rxAt = rx.createdAt ? new Date(rx.createdAt).getTime() : admitMs;
       if (Math.abs(rxAt - admitMs) > windowMs) continue;
 
-      // Get existing inpatient medication chart key
-      const today = new Date(admissionDate).toISOString().split("T")[0];
-      const chartKey = `daily_note_${doctorEmail}_${patientId}_${today}`;
-      const chartRaw = storage.getItem(chartKey);
-      const chart = chartRaw ? JSON.parse(chartRaw) : null;
-      const existingDrugNames = new Set<string>(
-        (chart?.planItems ?? []).map((p: { description?: string }) =>
-          (p.description ?? "").toLowerCase(),
-        ),
-      );
+      const existingDrugNames = new Set<string>();
 
       for (const med of rx.medications ?? []) {
         const drugName = med.drugName || med.name || "";
@@ -327,10 +274,6 @@ export function autoLinkEmergencyRxToInpatientChart(
           emergencyRxTime: new Date(rxAt).toISOString(),
         };
 
-        if (chart) {
-          chart.planItems = [...(chart.planItems ?? []), planItem];
-          storage.setItem(chartKey, JSON.stringify(chart));
-        }
         autoLinkedDrugs.push(drugName);
         existingDrugNames.add(drugName.toLowerCase());
       }

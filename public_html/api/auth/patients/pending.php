@@ -16,6 +16,9 @@ handleCors();
 requireMethod('GET');
 
 $user = requireAuth();
+if (!hasPermission($user, 'manage_patient_accounts')) {
+    errorResponse('Access denied. You cannot view pending patient accounts.',403);
+}
 
 try {
     $db = Database::getInstance();

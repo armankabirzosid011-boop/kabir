@@ -18,12 +18,12 @@ import {
   Stethoscope,
   User,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { STAFF_ROLE_LABELS } from "../types";
 import type { StaffRole } from "../types";
 import type { AdmissionHistoryRecord } from "./AdmissionHistory";
 import { loadAdmissionHistory } from "./AdmissionHistory";
-import { storage } from "../lib/storageAdapter";
+import { get } from "../lib/apiClient";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -45,46 +45,9 @@ function loadDailyNoteEntries(
   doctorEmail: string,
   patientId: string,
 ): DailyNoteEntry[] {
-  const entries: DailyNoteEntry[] = [];
-  try {
-    // Scan all localStorage keys that match daily_note_{email}_{patientId}_{date}
-    for (let i = 0; i < storage.length; i++) {
-      const key = storage.key(i);
-      if (!key) continue;
-      const prefix = `daily_note_${doctorEmail}_${patientId}_`;
-      if (!key.startsWith(prefix)) continue;
-      const date = key.slice(prefix.length);
-      try {
-        const raw = storage.getItem(key);
-        if (!raw) continue;
-        const data = JSON.parse(raw) as {
-          assessment?: string;
-          assessmentStatus?: string;
-          chiefComplaintsToday?: string;
-          activeDiagnoses?: Array<{ name: string; status: string }>;
-          planItems?: Array<{ description: string }>;
-        };
-        entries.push({
-          date,
-          entryType: "Morning Round",
-          authorName: "Clinical Staff",
-          authorRole: "doctor",
-          assessment: data.assessment || "",
-          assessmentStatus: data.assessmentStatus || "Stable",
-          chiefComplaintsToday: data.chiefComplaintsToday || "",
-          activeDiagnoses: (data.activeDiagnoses || [])
-            .filter((d) => d.status === "active")
-            .map((d) => d.name),
-          planItems: (data.planItems || []).map((p) => p.description),
-        });
-      } catch {}
-    }
-    // Sort by date descending
-    entries.sort(
-      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
-    );
-  } catch {}
-  return entries;
+  void doctorEmail;
+  void patientId;
+  return [];
 }
 
 // ── Sub-components ─────────────────────────────────────────────────────────────
@@ -362,7 +325,43 @@ export default function AdmissionTimeline({
   doctorEmail,
 }: AdmissionTimelineProps) {
   const admissions = loadAdmissionHistory(patientId);
-  const progressNotes = loadDailyNoteEntries(doctorEmail, patientId);
+  void doctorEmail;
+  const [progressNotes, setProgressNotes] = useState<DailyNoteEntry[]>([]);
+  useEffect(() => {
+    let active = true;
+    get<Array<Record<string, any>> | { items: Array<Record<string, any>> }>("/clinical/notes-list.php", {
+      patient_id: Number(patientId),
+      type: "daily_progress",
+    }).then((result) => {
+      if (!active) return;
+      const rows = Array.isArray(result) ? result : (result.items ?? []);
+      const parsed = rows.map((row) => {
+        const subjective = (() => {
+          try { return JSON.parse(String(row.subjective ?? "{}")); }
+          catch { return {}; }
+        })();
+        const plan = (() => {
+          try { return JSON.parse(String(row.plan ?? "{}")); }
+          catch { return {}; }
+        })();
+        return {
+          date: String(row.note_date ?? row.created_at ?? "").slice(0, 10),
+          entryType: "Morning Round" as const,
+          authorName: String(row.created_by_name ?? "Clinical Staff"),
+          authorRole: "doctor" as StaffRole,
+          assessment: String(row.assessment ?? ""),
+          assessmentStatus: "Stable",
+          chiefComplaintsToday: String(subjective.chiefComplaintsToday ?? ""),
+          activeDiagnoses: [],
+          planItems: Array.isArray(plan.planItems)
+            ? plan.planItems.map((item: { description?: string }) => item.description ?? "")
+            : [],
+        };
+      });
+      setProgressNotes(parsed);
+    }).catch(() => setProgressNotes([]));
+    return () => { active = false; };
+  }, [patientId]);
 
   if (admissions.length === 0) {
     return (

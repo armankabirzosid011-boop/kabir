@@ -21,6 +21,16 @@ try {
     if (!$admission) errorResponse('Admission not found', 404);
     requirePatientScope($user, (int) $admission['patient_id']);
     requirePermission('discharge_patient');
+    $summaryTable = $db->prepare("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='discharge_summaries'");
+    $summaryTable->execute();
+    if ((int)$summaryTable->fetchColumn() > 0) {
+        $summary = $db->prepare("SELECT status FROM discharge_summaries WHERE admission_id=:admission_id");
+        $summary->execute([':admission_id'=>$id]);
+        $summaryStatus = $summary->fetchColumn();
+        if ($summaryStatus !== 'finalized') {
+            throw new InvalidArgumentException('A finalized discharge summary is required before discharge.');
+        }
+    }
     if (($admission['status'] ?? '') === 'discharged') {
         throw new InvalidArgumentException('This admission is already discharged.');
     }

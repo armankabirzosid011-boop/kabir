@@ -34,8 +34,22 @@ if (!$isPatient && !hasPermission($user, 'manage_patient_accounts')) {
 
 $newPhone = isset($input['phone']) ? sanitizePhone($input['phone']) : null;
 $newPassword = isset($input['password']) ? $input['password'] : null;
+if (!$isPatient && array_key_exists('status',$input)) {
+    $newStatus = strtolower(trim((string)$input['status']));
+    if (!in_array($newStatus,['approved','pending','rejected','suspended'],true)) {
+        errorResponse('Invalid patient account status.',422);
+    }
+} else {
+    $newStatus = null;
+}
+if ($isPatient && $newPassword) {
+    $currentPassword = isset($input['current_password']) ? (string)$input['current_password'] : '';
+    if ($currentPassword === '') {
+        errorResponse('Your current password is required.', 422);
+    }
+}
 
-if (!$newPhone && !$newPassword) {
+if (!$newPhone && !$newPassword && $newStatus === null) {
     errorResponse('At least one of phone or password must be provided', 400);
 }
 
@@ -82,6 +96,19 @@ try {
     if (!$loginRecord) {
         errorResponse('Patient login record not found', 404);
     }
+
+    if ($isPatient && $newPassword
+        && !password_verify((string)$currentPassword, (string)$loginRecord['password_hash'])) {
+        errorResponse('The current password is incorrect.', 403);
+    }
+
+    if ($newPhone) {
+        $phoneOwner = $db->prepare('SELECT id FROM patient_login WHERE phone=:phone AND patient_id<>:patient_id LIMIT 1');
+        $phoneOwner->execute([':phone'=>$newPhone, ':patient_id'=>$patientId]);
+        if ($phoneOwner->fetch()) {
+            errorResponse('This mobile number is already linked to another patient account.', 409);
+        }
+    }
     
     // Build update
     $updates = [];
@@ -95,6 +122,10 @@ try {
     if ($newPassword) {
         $updates[] = 'password_hash = :password_hash';
         $params[':password_hash'] = password_hash($newPassword, PASSWORD_BCRYPT);
+    }
+    if ($newStatus !== null) {
+        $updates[] = 'status = :status';
+        $params[':status'] = $newStatus;
     }
     
     if (!empty($updates)) {

@@ -21,16 +21,11 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { get, post } from "../lib/apiClient";
 import { appendAuditLog } from "../hooks/useAdminSave";
 import type { Prescription } from "../types";
 import { STAFF_ROLE_COLORS, STAFF_ROLE_LABELS, type StaffRole } from "../types";
 import type { ProblemItem, SoapEntry } from "./patientDashboardTypes";
-import {
-  loadDailyProgress,
-  loadProblemList,
-  saveDailyProgress,
-  saveProblemList,
-} from "./patientDashboardTypes";
 
 const SOAP_ENTRY_TYPES = [
   "Morning Round",
@@ -66,9 +61,20 @@ function ProblemListSection({
   prescriptions: Prescription[];
   canEdit: boolean;
 }) {
-  const [problems, setProblems] = useState<ProblemItem[]>(() =>
-    loadProblemList(doctorEmail, String(patientId)),
-  );
+  const [problems, setProblems] = useState<ProblemItem[]>([]);
+  useEffect(() => {
+    get<{ items: Array<Record<string, any>> }>("/patients/history.php", {
+      patient_id: String(patientId),
+      category: "chronic_condition",
+    }).then((result) => {
+      setProblems((result.items ?? []).map((item) => ({
+        id: String(item.id),
+        name: String(item.title),
+        status: item.status === "resolved" ? "resolved" : "active",
+        source: "manual",
+      })));
+    }).catch(() => setProblems([]));
+  }, [patientId]);
   const [newProblem, setNewProblem] = useState("");
   const [newStatus, setNewStatus] = useState<"active" | "resolved">("active");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -100,9 +106,7 @@ function ProblemListSection({
         }
       }
       if (newItems.length === 0) return prev;
-      const merged = [...prev, ...newItems];
-      saveProblemList(doctorEmail, String(patientId), merged);
-      return merged;
+      return prev;
     });
   }, [patientId, doctorEmail, prescriptions]);
 
@@ -130,7 +134,13 @@ function ProblemListSection({
     };
     const updated = [...problems, item];
     setProblems(updated);
-    saveProblemList(doctorEmail, String(patientId), updated);
+    void post("/patients/history.php", {
+      action: "submit",
+      patient_id: patientId,
+      category: "chronic_condition",
+      title: item.name,
+      status: item.status,
+    }).catch((error) => toast.error(error instanceof Error ? error.message : "Unable to save problem"));
     setNewProblem("");
     toast.success("Problem added");
   }
@@ -148,13 +158,18 @@ function ProblemListSection({
         : p,
     );
     setProblems(updated);
-    saveProblemList(doctorEmail, String(patientId), updated);
+    void post("/patients/history.php", {
+      action: "update",
+      id: Number(id),
+      status: updated.find((p) => p.id === id)?.status,
+    }).catch((error) => toast.error(error instanceof Error ? error.message : "Unable to update problem"));
   }
 
   function removeProblem(id: string) {
     const updated = problems.filter((p) => p.id !== id);
     setProblems(updated);
-    saveProblemList(doctorEmail, String(patientId), updated);
+    void post("/patients/history.php", { action: "inactive", id: Number(id) })
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Unable to remove problem"));
   }
 
   function saveEdit(id: string) {
@@ -163,7 +178,11 @@ function ProblemListSection({
       p.id === id ? { ...p, name: editText.trim() } : p,
     );
     setProblems(updated);
-    saveProblemList(doctorEmail, String(patientId), updated);
+    void post("/patients/history.php", {
+      action: "update",
+      id: Number(id),
+      title: editText.trim(),
+    }).catch((error) => toast.error(error instanceof Error ? error.message : "Unable to edit problem"));
     setEditingId(null);
     setEditText("");
   }
@@ -457,9 +476,27 @@ export default function DailyProgress({
   const canDeleteOthers =
     currentRole === "admin" || viewerRole === "consultant_doctor";
 
-  const [entries, setEntries] = useState<SoapEntry[]>(() =>
-    loadDailyProgress(doctorEmail, String(patientId)),
-  );
+  const [entries, setEntries] = useState<SoapEntry[]>([]);
+  useEffect(() => {
+    get<Array<Record<string, any>> | { items: Array<Record<string, any>> }>("/clinical/notes-list.php", {
+      patient_id: patientId,
+      type: "soap",
+    }).then((result) => {
+      const rows = Array.isArray(result) ? result : (result.items ?? []);
+      setEntries(rows.map((row) => ({
+        id: String(row.id),
+        patientId: String(patientId),
+        entryType: String(row.note_type ?? "Morning Round"),
+        subjective: String(row.subjective ?? ""),
+        objective: String(row.objective ?? ""),
+        assessment: String(row.assessment ?? ""),
+        plan: String(row.plan ?? ""),
+        authorName: String(row.created_by_name ?? ""),
+        authorRole: viewerRole,
+        timestamp: String(row.created_at ?? ""),
+      })));
+    }).catch(() => setEntries([]));
+  }, [patientId, viewerRole]);
 
   // Form state
   const [showForm, setShowForm] = useState(false);
@@ -513,7 +550,13 @@ export default function DailyProgress({
           : e,
       );
       setEntries(updated);
-      saveDailyProgress(doctorEmail, String(patientId), updated);
+      void post("/clinical/notes-update.php", {
+        id: Number(editingEntry.id),
+        subjective: form.subjective,
+        objective: form.objective,
+        assessment: form.assessment,
+        plan: form.plan,
+      }).catch((error) => toast.error(error instanceof Error ? error.message : "Unable to update clinical note"));
       appendAuditLog({
         timestamp: new Date().toISOString(),
         userRole: viewerRole,
@@ -533,7 +576,15 @@ export default function DailyProgress({
       };
       const updated = [newEntry, ...entries];
       setEntries(updated);
-      saveDailyProgress(doctorEmail, String(patientId), updated);
+      void post("/clinical/notes-create.php", {
+        patient_id: patientId,
+        note_type: "soap",
+        state: "none",
+        subjective: form.subjective,
+        objective: form.objective,
+        assessment: form.assessment,
+        plan: form.plan,
+      }).catch((error) => toast.error(error instanceof Error ? error.message : "Unable to save clinical note"));
       appendAuditLog({
         timestamp: new Date().toISOString(),
         userRole: viewerRole,
@@ -555,7 +606,8 @@ export default function DailyProgress({
     }
     const updated = entries.filter((e) => e.id !== id);
     setEntries(updated);
-    saveDailyProgress(doctorEmail, String(patientId), updated);
+    void post("/clinical/notes-delete.php", { id: Number(id) })
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Unable to delete clinical note"));
     appendAuditLog({
       timestamp: new Date().toISOString(),
       userRole: viewerRole,

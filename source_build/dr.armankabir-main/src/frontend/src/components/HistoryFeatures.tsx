@@ -57,7 +57,6 @@ import {
   saveVaccinationRecords,
 } from "./patientDashboardTypes";
 import type { ProblemItem } from "./patientDashboardTypes";
-import { loadProblemList, saveProblemList } from "./patientDashboardTypes";
 
 // ── Bangladesh standard immunization schedule ──────────────────────────────────
 const STANDARD_VACCINES: Omit<VaccinationRecord, "id" | "isOverdue">[] = [
@@ -216,9 +215,7 @@ export function ProblemList({ visits, patientId, isDoctor }: ProblemListProps) {
   }, [visits]);
 
   // Stored problem list from localStorage
-  const [items, setItems] = useState<ProblemItem[]>(() =>
-    loadProblemList(doctorEmail, patientIdStr),
-  );
+  const [items, setItems] = useState<ProblemItem[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   // Merge visit diagnoses into problem list
   const mergedItems = useMemo<ProblemItem[]>(() => {
@@ -251,7 +248,6 @@ export function ProblemList({ visits, patientId, isDoctor }: ProblemListProps) {
         : it,
     );
     setItems(next);
-    saveProblemList(doctorEmail, patientIdStr, next);
   }
 
   return (

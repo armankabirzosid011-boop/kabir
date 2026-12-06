@@ -288,11 +288,12 @@ export const authService = {
   },
 
   /** Update patient credentials */
-  async updatePatientCredentials(registerNumber: string, newPhone?: string, newPassword?: string): Promise<void> {
+  async updatePatientCredentials(registerNumber: string, newPhone?: string, newPassword?: string, currentPassword?: string): Promise<void> {
     await post('/auth/patients/update.php', {
       register_number: registerNumber,
       phone: newPhone,
       password: newPassword,
+      current_password: currentPassword,
     });
   },
 };

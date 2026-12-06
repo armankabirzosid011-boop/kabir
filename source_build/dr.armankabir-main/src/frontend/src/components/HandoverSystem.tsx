@@ -48,7 +48,7 @@ import type { StaffRole } from "../types";
 import { STAFF_ROLE_LABELS } from "../types";
 import type { TrackedInvestigation } from "./InvestigationTracker";
 import { loadTrackedInvestigations } from "./InvestigationTracker";
-import { storage } from "../lib/storageAdapter";
+import { get, post } from "../lib/apiClient";
 
 // ── Local Types ────────────────────────────────────────────────────────────────
 
@@ -201,48 +201,6 @@ function playAlarmTone() {
 
 // ── Unread Comment Tracking ────────────────────────────────────────────────────
 
-const UNREAD_KEY = (email: string) => `handover_unread_comments_${email}`;
-
-function getUnreadCommentIds(email: string): string[] {
-  try {
-    const raw = storage.getItem(UNREAD_KEY(email));
-    return raw ? (JSON.parse(raw) as string[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function addUnreadCommentId(email: string, commentId: string) {
-  const existing = getUnreadCommentIds(email);
-  if (!existing.includes(commentId)) {
-    existing.push(commentId);
-    storage.setItem(UNREAD_KEY(email), JSON.stringify(existing));
-  }
-}
-
-function markCommentRead(email: string, commentId: string) {
-  const existing = getUnreadCommentIds(email).filter((id) => id !== commentId);
-  storage.setItem(UNREAD_KEY(email), JSON.stringify(existing));
-}
-
-// ── Storage ────────────────────────────────────────────────────────────────────
-
-const DOCS_KEY = (patientId: string) => `handover_docs_${patientId}`;
-
-function loadDocs(patientId: string): HandoverDocument[] {
-  try {
-    const raw = storage.getItem(DOCS_KEY(patientId));
-    return raw ? (JSON.parse(raw) as HandoverDocument[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveDocs(patientId: string, docs: HandoverDocument[]) {
-  try {
-    storage.setItem(DOCS_KEY(patientId), JSON.stringify(docs));
-  } catch {}
-}
 
 // ── Shift Helpers ──────────────────────────────────────────────────────────────
 
@@ -801,15 +759,12 @@ function HandoverForm({
   );
   // Carry over unfinished tasks from the most recent submitted handover
   const carriedOverTasks = useMemo((): PendingTask[] => {
-    if (existingDoc) return []; // Don't carry over when editing an existing doc
-    const allDocs = loadDocs(patientId);
-    // Find the last submitted handover (most recent)
-    const lastSubmitted = allDocs
+    if (existingDoc) return [];
+    const lastSubmitted = docs
       .filter((d) => d.status === "submitted")
-      .sort(
-        (a, b) =>
-          new Date(b.submittedAt ?? b.createdAt).getTime() -
-          new Date(a.submittedAt ?? a.createdAt).getTime(),
+      .sort((a, b) =>
+        new Date(b.submittedAt ?? b.createdAt).getTime() -
+        new Date(a.submittedAt ?? a.createdAt).getTime(),
       )[0];
     if (!lastSubmitted) return [];
     const now = new Date();
@@ -938,13 +893,19 @@ function HandoverForm({
 
   function save(submit: boolean) {
     const doc = buildDoc(submit ? "submitted" : "draft");
-    const all = loadDocs(patientId);
-    const idx = all.findIndex((d) => d.id === doc.id);
-    if (idx >= 0) all[idx] = doc;
-    else all.unshift(doc);
-    saveDocs(patientId, all);
-    toast.success(submit ? "Handover submitted and locked ✓" : "Draft saved");
-    onSaved();
+    post("/handover/index.php", {
+      action: "save",
+      id: existingDoc?.id && /^\d+$/.test(existingDoc.id) ? Number(existingDoc.id) : undefined,
+      patient_id: Number(patientId),
+      handover_type: doc.type,
+      shift_type: doc.shiftLabel,
+      status: doc.status,
+      content: doc,
+      tasks: doc.pendingTasks,
+    }).then(() => {
+      toast.success(submit ? "Handover submitted and locked ✓" : "Draft saved");
+      onSaved();
+    }).catch((error) => toast.error(error instanceof Error ? error.message : "Unable to save handover"));
   }
 
   const accentBg = isNurse
@@ -1455,23 +1416,15 @@ function TakeOverForm({
       actionItems,
       createdAt: new Date().toISOString(),
     };
-    const all = loadDocs(doc.patientId);
-    const idx = all.findIndex((d) => d.id === doc.id);
-    if (idx >= 0) {
-      all[idx].takenBy = {
-        name: takenByName,
-        role: takenByRole,
-        email: takenByEmail,
-        time: format(new Date(), "HH:mm"),
-      };
-      all[idx].appendedEntries = [
-        ...(all[idx].appendedEntries ?? []),
-        appended,
-      ];
-    }
-    saveDocs(doc.patientId, all);
-    toast.success("Handover accepted — your additions appended ✓");
-    onSaved();
+    void appended;
+    post("/handover/index.php", {
+      action: "acknowledge",
+      id: /^\d+$/.test(doc.id) ? Number(doc.id) : undefined,
+      patient_id: Number(doc.patientId),
+    }).then(() => {
+      toast.success("Handover accepted ✓");
+      onSaved();
+    }).catch((error) => toast.error(error instanceof Error ? error.message : "Unable to accept handover"));
   }
 
   return (
@@ -1591,36 +1544,17 @@ function DocView({
 
   function submitComment() {
     if (!commentText.trim()) return;
-    const newComment: ConsultantComment = {
-      id: `cc_${Date.now().toString(36)}`,
+    post("/handover/index.php", {
+      action: "comment",
+      id: /^\d+$/.test(doc.id) ? Number(doc.id) : undefined,
+      patient_id: Number(doc.patientId),
       comment: commentText.trim(),
-      commentBy: currentUser.name,
-      commentByRole: viewerRole,
-      commentAt: new Date().toISOString(),
-    };
-    const all = loadDocs(doc.patientId);
-    const idx = all.findIndex((d) => d.id === doc.id);
-    if (idx >= 0) {
-      all[idx].consultantComments = [
-        ...(all[idx].consultantComments ?? []),
-        newComment,
-      ];
-      saveDocs(doc.patientId, all);
-
-      // Notify all users via localStorage unread tracking
-      // We store the comment as "unread" for all non-consultant users viewing this patient
-      const globalKey = "handover_new_comments_global";
-      try {
-        const existing = JSON.parse(
-          storage.getItem(globalKey) ?? "[]",
-        ) as string[];
-        existing.push(newComment.id);
-        storage.setItem(globalKey, JSON.stringify(existing));
-      } catch {}
-    }
-    toast.success("Comment saved — nurse/MO will be notified");
-    setCommentText("");
-    onSaved();
+      comment_by_role: viewerRole,
+    }).then(() => {
+      toast.success("Comment saved");
+      setCommentText("");
+      onSaved();
+    }).catch((error) => toast.error(error instanceof Error ? error.message : "Unable to save comment"));
   }
 
   function handlePrint() {
@@ -2232,51 +2166,14 @@ function DocView({
                       size="sm"
                       className="bg-green-600 hover:bg-green-700 text-white gap-1.5"
                       onClick={() => {
-                        const all = loadDocs(doc.patientId);
-                        const idx = all.findIndex((d) => d.id === doc.id);
-                        if (idx >= 0 && all[idx].takenBy) {
-                          const acknowledgedAt = new Date().toISOString();
-                          all[idx].takenBy = {
-                            ...all[idx].takenBy!,
-                            acknowledgedAt,
-                            acknowledgedBy: currentUser.email,
-                            acknowledgedByName: currentUser.name,
-                            acknowledgedRole: currentUser.role,
-                          };
-                          saveDocs(doc.patientId, all);
-                          // Write audit log entry
-                          try {
-                            const auditKey = "medicare_audit_log";
-                            const auditLog = JSON.parse(
-                              storage.getItem(auditKey) ?? "[]",
-                            ) as Array<{
-                              id: string;
-                              action: string;
-                              entityType: string;
-                              entityId: string;
-                              performedBy: string;
-                              performedByRole: string;
-                              timestamp: string;
-                              details: string;
-                            }>;
-                            auditLog.unshift({
-                              id: `audit_${Date.now().toString(36)}`,
-                              action: "handover_acknowledged",
-                              entityType: "handover",
-                              entityId: doc.id,
-                              performedBy: currentUser.name,
-                              performedByRole: currentUser.role,
-                              timestamp: acknowledgedAt,
-                              details: `Handover received by ${currentUser.name} (${currentUser.role}) for patient ${doc.patientName} — Shift: ${doc.shiftLabel} ${doc.shiftStart}–${doc.shiftEnd}`,
-                            });
-                            storage.setItem(
-                              auditKey,
-                              JSON.stringify(auditLog.slice(0, 500)),
-                            );
-                          } catch {}
+                        post("/handover/index.php", {
+                          action: "acknowledge",
+                          id: /^\d+$/.test(doc.id) ? Number(doc.id) : undefined,
+                          patient_id: Number(doc.patientId),
+                        }).then(() => {
                           toast.success("Handover acknowledged ✓");
                           onSaved();
-                        }
+                        }).catch((error) => toast.error(error instanceof Error ? error.message : "Unable to acknowledge handover"));
                       }}
                       data-ocid="handover.acknowledge_button"
                     >
@@ -2365,12 +2262,62 @@ export default function HandoverSystem({
   const effectiveAuthorName = authorName ?? currentUser.name;
 
   const [docs, setDocs] = useState<HandoverDocument[]>(() =>
-    loadDocs(patientId),
+    [],
   );
   const [showForm, setShowForm] = useState<"nurse" | "mo" | null>(null);
-  const [unreadCommentIds, setUnreadCommentIds] = useState<string[]>(() =>
-    getUnreadCommentIds(currentUser.email),
-  );
+  useEffect(() => {
+    let active=true;
+    get<{items:Array<Record<string,any>>}>("/handover/index.php",{patient_id:Number(patientId)})
+      .then((result)=>{
+        if(!active)return;
+        setDocs((result.items??[]).map((item)=>{
+          const content=(item.content&&typeof item.content==="object"?item.content:{}) as Record<string,any>;
+          return {
+            id:String(item.id),
+            patientId:String(patientId),
+            type:(item.handover_type==="mo"?"mo":"nurse"),
+            status:(item.status==="submitted"?"submitted":"draft"),
+            hospitalName:String(content.hospitalName??""),
+            shiftLabel:(item.shift_type==="Evening"?"Evening":item.shift_type==="Night"?"Night":"Morning"),
+            shiftStart:String(content.shiftStart??""),
+            shiftEnd:String(content.shiftEnd??""),
+            createdAt:String(item.created_at??""),
+            submittedAt:item.submitted_at?String(item.submitted_at):undefined,
+            givenBy:{name:String(item.given_by_name??""),role:String(item.handover_type??""),time:String(content.givenTime??"")},
+            takenBy:item.taken_by_name?{name:String(item.taken_by_name),role:"",email:"",time:""}:undefined,
+            patientName:patientName,
+            registerNumber:String(content.registerNumber??""),
+            ageSex:String(content.ageSex??""),
+            bedNumber:String(content.bedNumber??effectiveBed),
+            wardName:String(content.wardName??ward??""),
+            department:String(content.department??department??""),
+            admissionDate:String(content.admissionDate??admissionDate??""),
+            primaryDiagnosis:String(content.primaryDiagnosis??primaryDiagnosis??""),
+            secondaryDiagnoses:String(content.secondaryDiagnoses??""),
+            comorbidities:String(content.comorbidities??""),
+            dayOfStay:Number(content.dayOfStay??0),
+            postOpDay:content.postOpDay?Number(content.postOpDay):undefined,
+            assignedConsultant:String(content.assignedConsultant??assignedConsultant??""),
+            medicalOfficer:String(content.medicalOfficer??""),
+            internAssigned:String(content.internAssigned??""),
+            treatingTeamNotes:String(content.treatingTeamNotes??""),
+            vitals:(content.vitals&&typeof content.vitals==="object"?content.vitals:{bp:"",pulse:"",temp:"",spo2:"",rr:"",weight:"",gcs:"",map:"",ioBalance:"",hb:"",wbc:"",creatinine:"",sodium:"",potassium:"",glucose:""}),
+            actionItems:Array.isArray(content.actionItems)?content.actionItems:[],
+            pendingTasks:Array.isArray(item.tasks)?item.tasks.map((task:Record<string,any>)=>({
+              id:String(task.id),taskName:String(task.task_name??""),taskType:"investigation",orderedBy:"",
+              dateOrdered:String(task.created_at??""),status:String(task.status??"Pending"),
+            })):[],
+            consultantComments:Array.isArray(content.consultantComments)?content.consultantComments:[],
+            appendedEntries:Array.isArray(content.appendedEntries)?content.appendedEntries:[],
+          };
+        }));
+      }).catch(()=>setDocs([]));
+    return()=>{active=false};
+  }, [patientId,patientName,effectiveBed,ward,department,admissionDate,primaryDiagnosis,assignedConsultant]);
+  const [unreadCommentIds, setUnreadCommentIds] = useState<string[]>([]);
+  useEffect(() => {
+    void refresh();
+  }, [patientId]);
 
   const trackedInvestigations = useMemo(
     () => loadTrackedInvestigations(patientId),
@@ -2414,40 +2361,15 @@ export default function HandoverSystem({
 
   // Poll for new consultant comments every 15s
   const checkForNewComments = useCallback(() => {
-    if (isConsultant) return; // Consultants don't receive their own notifications
-    const globalKey = "handover_new_comments_global";
-    try {
-      const newCommentIds = JSON.parse(
-        storage.getItem(globalKey) ?? "[]",
-      ) as string[];
-      if (newCommentIds.length === 0) return;
-
-      // Find which are for this patient's handovers
-      const allDocs = loadDocs(patientId);
-      let foundNew = false;
-      for (const doc of allDocs) {
-        for (const c of doc.consultantComments ?? []) {
-          if (
-            newCommentIds.includes(c.id) &&
-            !unreadCommentIds.includes(c.id)
-          ) {
-            addUnreadCommentId(currentUser.email, c.id);
-            foundNew = true;
-          }
-        }
-      }
-
-      if (foundNew) {
-        const updated = getUnreadCommentIds(currentUser.email);
-        setUnreadCommentIds(updated);
-        playAlarmTone();
-        toast.error("⚠️ New consultant comment — please review handover!", {
-          duration: 8000,
-        });
-        // Clear the global list after processing
-        storage.removeItem(globalKey);
-      }
-    } catch {}
+    if (isConsultant) return;
+    void get<{items:Array<Record<string,any>>}>("/handover/index.php",{patient_id:Number(patientId)})
+      .then((result)=>{
+        const commentCount=(result.items??[]).reduce((count,item)=>{
+          const content=item.content&&typeof item.content==="object"?item.content as Record<string,any>:{};
+          return count+(Array.isArray(content.consultantComments)?content.consultantComments.length:0);
+        },0);
+        if(commentCount>0)setUnreadCommentIds([`handover-comments-${patientId}-${commentCount}`]);
+      }).catch(()=>{});
   }, [patientId, currentUser.email, isConsultant, unreadCommentIds]);
 
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -2468,14 +2390,68 @@ export default function HandoverSystem({
     return () => document.removeEventListener("visibilitychange", handler);
   }, [checkForNewComments]);
 
-  function refresh() {
-    setDocs(loadDocs(patientId));
-    setShowForm(null);
+  async function refresh() {
+    try {
+      const result = await get<{ items: Array<Record<string, any>> }>(
+        "/handover/index.php",
+        { patient_id: Number(patientId) },
+      );
+      setDocs((result.items ?? []).map((item) => ({
+        id: String(item.id),
+        patientId: String(patientId),
+        type: item.handover_type === "mo" ? "mo" : "nurse",
+        status: item.status === "submitted" ? "submitted" : "draft",
+        hospitalName: "",
+        shiftLabel: item.shift_type === "Evening"
+          ? "Evening"
+          : item.shift_type === "Night"
+            ? "Night"
+            : "Morning",
+        shiftStart: "",
+        shiftEnd: "",
+        createdAt: String(item.created_at ?? ""),
+        submittedAt: item.submitted_at ? String(item.submitted_at) : undefined,
+        givenBy: { name: String(item.given_by_name ?? ""), role: "", time: "" },
+        patientName,
+        registerNumber: "",
+        ageSex: "",
+        bedNumber: "",
+        wardName: "",
+        department: "",
+        admissionDate: "",
+        primaryDiagnosis: "",
+        secondaryDiagnoses: "",
+        comorbidities: "",
+        dayOfStay: 0,
+        assignedConsultant: "",
+        medicalOfficer: "",
+        internAssigned: "",
+        treatingTeamNotes: "",
+        vitals: { bp: "", pulse: "", temp: "", spo2: "", rr: "", weight: "", gcs: "", map: "", ioBalance: "", hb: "", wbc: "", creatinine: "", sodium: "", potassium: "", glucose: "" },
+        actionItems: [],
+        pendingTasks: Array.isArray(item.tasks)
+          ? item.tasks.map((task: Record<string, any>) => ({
+              id: String(task.id),
+              taskName: String(task.task_name ?? ""),
+              taskType: "investigation",
+              orderedBy: "",
+              dateOrdered: "",
+              status: String(task.status ?? "Pending"),
+            }))
+          : [],
+        consultantComments: [],
+        appendedEntries: [],
+      })));
+    } catch {
+      setDocs([]);
+    } finally {
+      setShowForm(null);
+    }
   }
 
   function handleMarkCommentRead(cid: string) {
-    markCommentRead(currentUser.email, cid);
-    setUnreadCommentIds(getUnreadCommentIds(currentUser.email));
+    void cid;
+    setUnreadCommentIds([]);
   }
 
   const unreadCount = unreadCommentIds.length;

@@ -50,7 +50,7 @@ import { STAFF_ROLE_LABELS } from "../types";
 import DrainMonitor from "./DrainMonitor";
 import IOChart from "./IOChart";
 import SystemicExaminationSection from "./SystemicExaminationSection";
-import { storage } from "../lib/storageAdapter";
+import { get, post } from "../lib/apiClient";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -107,6 +107,7 @@ interface NoteVersion {
 
 interface DailyNoteData {
   date: string;
+  centralNoteId?: number;
   state: NoteState;
   rejectionReason?: string;
   consultantEditedFields?: string[];
@@ -215,21 +216,15 @@ const QUICK_TEMPLATES: Record<string, Partial<DailyNoteData>> = {
 
 // ── Storage helpers ─────────────────────────────────────────────────────────────────
 
-function noteKey(doctorEmail: string, patientId: string, date: string) {
-  return `daily_note_${doctorEmail}_${patientId}_${date}`;
-}
-
 function loadNote(
   doctorEmail: string,
   patientId: string,
   date: string,
 ): DailyNoteData | null {
-  try {
-    const raw = storage.getItem(noteKey(doctorEmail, patientId, date));
-    return raw ? (JSON.parse(raw) as DailyNoteData) : null;
-  } catch {
-    return null;
-  }
+  void doctorEmail;
+  void patientId;
+  void date;
+  return null;
 }
 
 function saveNote(
@@ -238,10 +233,42 @@ function saveNote(
   date: string,
   data: DailyNoteData,
 ) {
-  storage.setItem(
-    noteKey(doctorEmail, patientId, date),
-    JSON.stringify(data),
-  );
+  void doctorEmail;
+  const payload = {
+    id: data.centralNoteId,
+    patient_id: Number(patientId),
+    visit_id: null,
+    note_type: "daily_progress",
+    note_date: date,
+    state: data.state,
+    subjective: JSON.stringify({
+      chiefComplaintsToday: data.chiefComplaintsToday,
+      activeComplaints: data.activeComplaints,
+      rosData: data.rosData,
+    }),
+    objective: JSON.stringify({
+      objectiveNotes: data.objectiveNotes,
+      examSystems: data.examSystems,
+    }),
+    assessment: data.assessment,
+    plan: JSON.stringify({
+      planItems: data.planItems,
+      nursingInstructions: data.nursingInstructions,
+      dischargeCriteria: data.dischargeCriteria,
+    }),
+    additional_notes: data.rejectionReason ?? null,
+  };
+  if (data.centralNoteId) {
+    void post("/clinical/notes-update.php", payload).catch((error) =>
+      toast.error(error instanceof Error ? error.message : "Unable to update central clinical note"),
+    );
+  } else {
+    void post<{ id: number }>("/clinical/notes-create.php", payload).then((result) => {
+      data.centralNoteId = result.id;
+    }).catch((error) =>
+      toast.error(error instanceof Error ? error.message : "Unable to save central clinical note"),
+    );
+  }
 }
 
 function freshNote(date: string): DailyNoteData {
@@ -499,6 +526,42 @@ export default function DailyProgressNote({
     if (existing) return existing;
     return freshNote(today);
   });
+
+  useEffect(() => {
+    let active = true;
+    get<Array<Record<string, any>> | { items: Array<Record<string, any>> }>("/clinical/notes-list.php", {
+      patient_id: Number(patientId),
+      type: "daily_progress",
+      note_date: today,
+    }).then((result) => {
+      if (!active) return;
+      const rows = Array.isArray(result) ? result : (result.items ?? []);
+      const row = rows[0];
+      if (!row) return;
+      const parse = (value: unknown) => {
+        try { return JSON.parse(String(value ?? "{}")) as Record<string, any>; }
+        catch { return {}; }
+      };
+      const subjective = parse(row.subjective);
+      const objective = parse(row.objective);
+      const plan = parse(row.plan);
+      setNote((current) => ({
+        ...current,
+        centralNoteId: Number(row.id),
+        state: (row.state as NoteState) ?? "none",
+        chiefComplaintsToday: String(subjective.chiefComplaintsToday ?? ""),
+        activeComplaints: Array.isArray(subjective.activeComplaints) ? subjective.activeComplaints : [],
+        rosData: Array.isArray(subjective.rosData) ? subjective.rosData : current.rosData,
+        objectiveNotes: String(objective.objectiveNotes ?? ""),
+        examSystems: Array.isArray(objective.examSystems) ? objective.examSystems : current.examSystems,
+        assessment: String(row.assessment ?? ""),
+        planItems: Array.isArray(plan.planItems) ? plan.planItems : [],
+        nursingInstructions: Array.isArray(plan.nursingInstructions) ? plan.nursingInstructions : [],
+        dischargeCriteria: Array.isArray(plan.dischargeCriteria) ? plan.dischargeCriteria : [],
+      }));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [patientId, today]);
 
   const isFinalized =
     note.state === "finalized" || note.state === "quick_review";

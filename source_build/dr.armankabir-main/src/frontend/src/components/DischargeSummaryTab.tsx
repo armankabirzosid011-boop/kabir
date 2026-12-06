@@ -18,9 +18,10 @@ import {
   Square,
   Unlock,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { storage } from "../lib/storageAdapter";
+import { get, post } from "../lib/apiClient";
+import { investigationService } from "../services/investigations";
 import { getDoctorEmail } from "../hooks/useQueries";
 import type {
   ClinicalNote,
@@ -76,43 +77,12 @@ function getDoctorEmail_(): string {
 }
 
 function loadAdmissionDate(patientId: string): string | null {
-  try {
-    for (let i = 0; i < storage.length; i++) {
-      const k = storage.key(i);
-      if (!k?.startsWith("admissionHistory_")) continue;
-      const arr = JSON.parse(storage.getItem(k) ?? "[]") as Array<{
-        patientId?: string;
-        admittedOn?: string;
-        status?: string;
-      }>;
-      const active = arr.find(
-        (a) => String(a.patientId) === patientId && a.status === "active",
-      );
-      if (active?.admittedOn) return active.admittedOn;
-    }
-  } catch {}
   return null;
 }
 
 function loadProcedureLogs(patientId: string): string {
-  try {
-    const raw = storage.getItem(`procedureLogs_${patientId}`);
-    if (!raw) return "No major procedures documented.";
-    const logs = JSON.parse(raw) as Array<{
-      name?: string;
-      date?: string;
-      outcome?: string;
-    }>;
-    if (!logs.length) return "No major procedures documented.";
-    return logs
-      .map(
-        (l) =>
-          `${l.name ?? "Procedure"}${l.date ? ` (${l.date})` : ""}${l.outcome ? ` — ${l.outcome}` : ""}`,
-      )
-      .join("; ");
-  } catch {
-    return "No major procedures documented.";
-  }
+  void patientId;
+  return "No major procedures documented.";
 }
 
 function loadSOAPSummary(patientId: string, notes: ClinicalNote[]): string {
@@ -141,25 +111,6 @@ function loadSOAPSummary(patientId: string, notes: ClinicalNote[]): string {
       })
       .join(". ");
   }
-  // Fallback: scan localStorage for SOAP notes
-  try {
-    for (let i = 0; i < storage.length; i++) {
-      const k = storage.key(i);
-      if (!k?.includes("soapNote") && !k?.includes("daily_progress")) continue;
-      const arr = JSON.parse(storage.getItem(k) ?? "[]") as Array<{
-        patientId?: string;
-        plan?: string;
-        date?: string;
-      }>;
-      const relevant = arr
-        .filter((n) => String(n.patientId) === patientId)
-        .slice(-3);
-      if (relevant.length > 0)
-        return relevant
-          .map((n) => `${n.date ?? ""}: ${n.plan ?? ""}`)
-          .join(". ");
-    }
-  } catch {}
   return "Clinical course under review.";
 }
 
@@ -196,15 +147,8 @@ export default function DischargeSummaryTab({
 
   // ── Check for saved/finalized summary ────────────────────────────────────
   const doctorEmail = getDoctorEmail();
-  const savedKey = `dischargeSummaries_${doctorEmail}_${patientId}`;
-  const existingSaved = (() => {
-    try {
-      const raw = storage.getItem(savedKey);
-      return raw ? (JSON.parse(raw) as SavedDischargeSummary) : null;
-    } catch {
-      return null;
-    }
-  })();
+  const [existingSaved, setExistingSaved] = useState<SavedDischargeSummary | null>(null);
+  const [admissionId, setAdmissionId] = useState<number | null>(null);
 
   // ── State ─────────────────────────────────────────────────────────────────
   const [generated, setGenerated] = useState(!!existingSaved);
@@ -247,6 +191,77 @@ export default function DischargeSummaryTab({
     followup: false,
     educated: true,
   });
+  const [invRows, setInvRows] = useState<Array<{
+    date: string;
+    name: string;
+    result: string;
+    unit?: string;
+  }>>([]);
+
+  useEffect(() => {
+    let active = true;
+    investigationService.getByPatient(Number(patient.id)).then((investigations) => {
+      if (!active) return;
+      const rows = investigations.flatMap((investigation: any) =>
+        (Array.isArray(investigation.results) ? investigation.results : [])
+          .filter((result: any) => result.released_at || result.verification_status === "verified")
+          .map((result: any) => ({
+            date: String(result.recorded_at ?? investigation.ordered_at ?? "").slice(0, 10),
+            name: String(result.parameter_name ?? investigation.test_name ?? "Investigation"),
+            result: String(result.result_value ?? ""),
+            unit: result.unit ? String(result.unit) : undefined,
+          })),
+      );
+      setInvRows(rows.slice(0, 6));
+    }).catch(() => setInvRows([]));
+    return () => { active = false; };
+  }, [patient.id]);
+
+  useEffect(() => {
+    let active = true;
+    get<{ items: Array<Record<string, any>> }>("/admissions/list.php", {
+      patientId,
+      limit: 20,
+    }).then((result) => {
+      if (!active) return;
+      const admissions = result.items ?? [];
+      const current = admissions.find((item) =>
+        !["discharged", "cancelled"].includes(String(item.status)),
+      ) ?? admissions[0];
+      if (!current) return;
+      setAdmissionId(Number(current.id));
+      if (current.admission_date) setAdmissionDate(String(current.admission_date).slice(0, 10));
+      get<Record<string, any> | null>("/admissions/discharge-summary.php", {
+        admission_id: Number(current.id),
+      }).then((summary) => {
+        if (!active || !summary) return;
+        const saved: SavedDischargeSummary = {
+          diagnosisSummary: String(summary.final_diagnosis ?? ""),
+          admittingDiagnosis: String(summary.admitting_diagnosis ?? ""),
+          finalDiagnosis: String(summary.final_diagnosis ?? ""),
+          proceduresText: String(summary.procedures_text ?? ""),
+          hospitalCourse: String(summary.hospital_course ?? ""),
+          adviceText: String(summary.advice_text ?? ""),
+          followUpDate: String(summary.follow_up_date ?? ""),
+          dischargeDate: String(summary.discharge_date ?? "").slice(0, 10),
+          admissionDate: String(current.admission_date ?? "").slice(0, 10),
+          losText: "",
+          finalizedAt: String(summary.finalized_at ?? ""),
+          finalizedBy: String(summary.finalized_by_name ?? ""),
+        };
+        setExistingSaved(saved);
+        setAdmittingDiagnosis(saved.admittingDiagnosis);
+        setFinalDiagnosis(saved.finalDiagnosis);
+        setProceduresText(saved.proceduresText);
+        setHospitalCourse(saved.hospitalCourse);
+        setAdviceText(saved.adviceText);
+        setFollowUpDate(saved.followUpDate);
+        setFinalized(summary.status === "finalized");
+        setGenerated(true);
+      }).catch(() => {});
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [patientId]);
 
   // ── Calculations ──────────────────────────────────────────────────────────
   const losText = (() => {
@@ -261,45 +276,11 @@ export default function DischargeSummaryTab({
     return "—";
   })();
 
-  // ── Investigation rows ────────────────────────────────────────────────────
-  function getInvRows(): Array<{
-    date: string;
-    name: string;
-    result: string;
-    unit?: string;
-  }> {
-    const rows: Array<{
-      date: string;
-      name: string;
-      result: string;
-      unit?: string;
-    }> = [];
-    for (const v of sortedVisits) {
-      try {
-        const raw = storage.getItem(
-          `visit_form_data_${v.id}_${doctorEmail}`,
-        );
-        if (!raw) continue;
-        const data = JSON.parse(raw) as {
-          previous_investigation_rows?: typeof rows;
-        };
-        if (Array.isArray(data.previous_investigation_rows)) {
-          rows.push(...data.previous_investigation_rows.slice(0, 3));
-        }
-      } catch {}
-    }
-    return rows.slice(0, 6);
-  }
-  const invRows = getInvRows();
-
   const toggleCheck = (key: string) =>
     setChecklist((prev) => ({ ...prev, [key]: !prev[key] }));
 
   // ── Generate ──────────────────────────────────────────────────────────────
   function handleGenerate() {
-    // Re-pull from localStorage in case data was updated
-    const admDate = loadAdmissionDate(patientId);
-    if (admDate) setAdmissionDate(admDate);
     const soapSummary = loadSOAPSummary(patientId, clinicalNotes);
     setHospitalCourse(soapSummary);
     setProceduresText(loadProcedureLogs(patientId));
@@ -309,25 +290,44 @@ export default function DischargeSummaryTab({
 
   // ── Finalize ──────────────────────────────────────────────────────────────
   function handleFinalize() {
-    const summary: SavedDischargeSummary = {
-      diagnosisSummary: finalDiagnosis,
-      admittingDiagnosis,
-      finalDiagnosis,
-      proceduresText,
-      hospitalCourse,
-      adviceText,
-      followUpDate,
-      dischargeDate,
-      admissionDate,
-      losText,
-      finalizedAt: new Date().toISOString(),
-      finalizedBy: doctorEmail,
-    };
-    try {
-      storage.setItem(savedKey, JSON.stringify(summary));
-    } catch {}
-    setFinalized(true);
-    toast.success("Discharge summary finalized and saved");
+    if (!admissionId) {
+      toast.error("A central admission is required");
+      return;
+    }
+    post("/admissions/discharge-summary.php", {
+      action: "draft",
+      admission_id: admissionId,
+      admitting_diagnosis: admittingDiagnosis,
+      final_diagnosis: finalDiagnosis,
+      procedures_text: proceduresText,
+      hospital_course: hospitalCourse,
+      discharge_medications: latestRx?.medications ?? [],
+      advice_text: adviceText,
+      follow_up_date: followUpDate || null,
+      discharge_date: dischargeDate,
+    }).then(() =>
+      post("/admissions/discharge-summary.php", {
+        action: "finalize",
+        admission_id: admissionId,
+      }),
+    ).then(() => {
+      setFinalized(true);
+      setExistingSaved({
+        diagnosisSummary: finalDiagnosis,
+        admittingDiagnosis,
+        finalDiagnosis,
+        proceduresText,
+        hospitalCourse,
+        adviceText,
+        followUpDate,
+        dischargeDate,
+        admissionDate,
+        losText,
+        finalizedAt: new Date().toISOString(),
+        finalizedBy: doctorEmail,
+      });
+      toast.success("Discharge summary finalized and saved");
+    }).catch((error) => toast.error(error instanceof Error ? error.message : "Unable to finalize discharge summary"));
   }
 
   // ── Print ─────────────────────────────────────────────────────────────────
@@ -455,10 +455,7 @@ export default function DischargeSummaryTab({
               size="sm"
               variant="outline"
               className="gap-1.5"
-              onClick={() => {
-                setFinalized(false);
-                toast.info("Summary unlocked for editing");
-              }}
+              onClick={() => toast.info("Finalized summaries cannot be unlocked")}
               data-ocid="discharge_summary.unlock_button"
             >
               <Unlock className="w-3.5 h-3.5" /> Unlock

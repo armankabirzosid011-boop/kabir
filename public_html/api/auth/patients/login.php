@@ -22,6 +22,7 @@ try {
     if (!$patient || !password_verify($input['password'], $patient['password_hash'])) errorResponse('Invalid phone number or password.', 401);
     if ($patient['status'] === 'pending') errorResponse('Your account is pending doctor approval. Please wait.', 403);
     if ($patient['status'] === 'rejected') errorResponse('Your account has been rejected.', 403);
+    if ($patient['status'] !== 'approved') errorResponse('Your account is not active.', 403);
 
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_regenerate_id(true);

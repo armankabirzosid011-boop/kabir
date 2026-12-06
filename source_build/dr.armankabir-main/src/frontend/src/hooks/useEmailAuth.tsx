@@ -97,6 +97,7 @@ interface EmailAuthContextValue {
     registerNumber: string,
     newPhone?: string,
     newPassword?: string,
+    currentPassword?: string,
   ) => Promise<void>;
 }
 
@@ -305,11 +306,12 @@ export function EmailAuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const updatePatientCredentials = useCallback(
-    async (registerNumber: string, newPhone?: string, newPassword?: string) => {
+    async (registerNumber: string, newPhone?: string, newPassword?: string, currentPassword?: string) => {
       await authService.updatePatientCredentials(
         registerNumber,
         newPhone,
         newPassword,
+        currentPassword,
       );
     },
     [],

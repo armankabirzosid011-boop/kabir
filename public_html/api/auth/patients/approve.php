@@ -17,6 +17,9 @@ handleCors();
 requireMethod('POST');
 
 $user = requireAuth();
+if (!hasPermission($user, 'manage_patient_accounts')) {
+    errorResponse('Access denied. You cannot approve patient accounts.',403);
+}
 
 $input = getJsonInput();
 $missing = validateRequired($input, ['patient_login_id']);
