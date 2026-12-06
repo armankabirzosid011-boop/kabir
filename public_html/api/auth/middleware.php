@@ -297,6 +297,7 @@ function hasPermission(array $user, string $permission): bool {
         'assistant_registrar' => [
             'view_assigned_patients',
             'manage_patient_records',
+            'register_patient',
             'create_prescription', 'edit_prescription',
             'issue_prescription', 'amend_prescription', 'cancel_prescription',
             'view_appointments',
@@ -304,11 +305,13 @@ function hasPermission(array $user, string $permission): bool {
             'order_investigations', 'view_results',
             'verify_vitals',
             'view_prescriptions', 'view_admissions', 'view_vitals',
+            'admit_patient',
             'view_staff_directory', 'complete_investigations',
         ],
         'registrar' => [
             'view_assigned_patients',
             'manage_patient_records',
+            'register_patient',
             'create_prescription', 'edit_prescription',
             'issue_prescription', 'amend_prescription', 'cancel_prescription',
             'view_appointments', 'manage_appointments',
@@ -317,7 +320,7 @@ function hasPermission(array $user, string $permission): bool {
             'verify_vitals',
             'view_prescriptions', 'view_admissions', 'view_vitals',
             'view_beds', 'view_staff_directory', 'complete_investigations',
-            'admit_patient', 'discharge_patient',
+            'admit_patient', 'discharge_patient', 'manage_beds',
         ],
         'assistant_professor' => [
             'view_assigned_patients', 'view_all_patients',

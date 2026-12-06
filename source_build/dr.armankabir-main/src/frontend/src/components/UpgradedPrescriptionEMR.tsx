@@ -53,6 +53,7 @@ import { Component, useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { useEmailAuth } from "../hooks/useEmailAuth";
+import { get } from "../lib/apiClient";
 import { storage } from "../lib/storageAdapter";
 import {
   autoPopulateDrugReminders,
@@ -97,7 +98,6 @@ import {
 } from "./TreatmentTemplates";
 import {
   loadAllergyOverrides,
-  loadFamilyHistoryRisk,
   saveAllergyOverrides,
 } from "./patientDashboardTypes";
 // ─── Error Boundary ────────────────────────────────────────────────────────────
@@ -737,8 +737,27 @@ function UpgradedPrescriptionEMRInner(props: UpgradedPrescriptionEMRProps) {
   const [overrideJustification, setOverrideJustification] = useState("");
 
   // Computed unified allergy list
+  const [centralAllergies, setCentralAllergies] = useState<string[]>([]);
+  useEffect(() => {
+    if (!patientId) return;
+    get<{ items: Array<Record<string, any>> }>("/patients/history.php", {
+      patient_id: String(patientId),
+      category: "allergy",
+    })
+      .then((result) => {
+        const allergies = (result.items ?? [])
+          .filter((item) =>
+            String(item.status ?? "active") !== "inactive"
+          )
+          .map((item) => String(item.title))
+          .filter(Boolean);
+        setCentralAllergies(allergies);
+      })
+      .catch(() => setCentralAllergies([]));
+  }, [patientId]);
+
   const unifiedAllergies = getAllergiesForPatient(
-    patientAllergies ?? [],
+    [...(patientAllergies ?? []), ...centralAllergies],
     visitExtendedData,
   );
 

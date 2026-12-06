@@ -19,6 +19,9 @@ import {
 	classifyAdultBmi,
 	classifyBloodPressure,
 	convertBloodGlucose,
+	convertLengthToCm,
+	convertTemperatureToC,
+	convertWeightToKg,
 } from "./medicalCalculations";
 import {
 	medicalCalculators,
@@ -72,6 +75,15 @@ describe("patient calculator reference examples", () => {
 		expect(convertBloodGlucose(180, "mg/dL")).toBeCloseTo(9.99, 2);
 		expect(convertBloodGlucose(10, "mmol/L")).toBeCloseTo(180.18, 2);
 		expect(() => convertBloodGlucose(0, "mg/dL")).toThrow(RangeError);
+	});
+
+	it("converts common weight, length, and temperature units deterministically", () => {
+		expect(convertWeightToKg(154.3236, "lb")).toBeCloseTo(70, 2);
+		expect(convertWeightToKg(70, "kg")).toBe(70);
+		expect(convertLengthToCm(1.75, "m")).toBe(175);
+		expect(convertLengthToCm(175, "cm")).toBe(175);
+		expect(convertTemperatureToC(98.6, "F")).toBeCloseTo(37, 1);
+		expect(convertTemperatureToC(37, "C")).toBe(37);
 	});
 
 	it("estimates average glucose from HbA1c and rejects an invalid result", () => {
@@ -337,5 +349,27 @@ describe("calculator catalog and input validation", () => {
 				consciousness: "alert",
 			}),
 		).toContain("no more than 100");
+	});
+
+	it("includes formula versions and enforces the Devine height limitation", () => {
+		for (const calculator of medicalCalculators) {
+			expect(calculator.formulaVersion.length).toBeGreaterThan(0);
+		}
+		const idealWeight = medicalCalculators.find(
+			(calculator) => calculator.id === "ideal-body-weight",
+		);
+		if (!idealWeight) throw new Error("Expected ideal body weight calculator.");
+		expect(
+			validateCalculatorInputs(idealWeight, {
+				height: "150",
+				sex: "male",
+			}),
+	).toContain("5 ft");
+		expect(
+			validateCalculatorInputs(idealWeight, {
+				height: "175",
+				sex: "male",
+			}),
+		).toBeNull();
 	});
 });

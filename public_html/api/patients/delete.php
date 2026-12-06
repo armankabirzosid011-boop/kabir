@@ -35,19 +35,6 @@ try {
     }
     
     $db->beginTransaction();
-    $columns = $db->query("SHOW COLUMNS FROM patients")->fetchAll(PDO::FETCH_COLUMN);
-    if (!in_array('archived_at', $columns, true)) {
-        $db->exec("ALTER TABLE patients ADD COLUMN archived_at DATETIME NULL");
-    }
-    if (!in_array('archived_by_user_id', $columns, true)) {
-        $db->exec("ALTER TABLE patients ADD COLUMN archived_by_user_id INT UNSIGNED NULL");
-    }
-    if (!in_array('archive_reason', $columns, true)) {
-        $db->exec("ALTER TABLE patients ADD COLUMN archive_reason TEXT NULL");
-    }
-    if (!in_array('archive_status', $columns, true)) {
-        $db->exec("ALTER TABLE patients ADD COLUMN archive_status VARCHAR(32) NOT NULL DEFAULT 'active'");
-    }
     $restore = filter_var($input['restore'] ?? false, FILTER_VALIDATE_BOOLEAN);
     if ($restore) {
         $reason = trim((string) ($input['reason'] ?? 'Patient restored'));

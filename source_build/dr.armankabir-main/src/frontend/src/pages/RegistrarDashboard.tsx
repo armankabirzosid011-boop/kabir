@@ -68,6 +68,11 @@ export default function RegistrarDashboard() {
   const [ward, setWard] = useState("");
   const [admissionDate, setAdmissionDate] = useState(new Date().toISOString().slice(0, 16));
   const [submitting, setSubmitting] = useState(false);
+  const [showRegister, setShowRegister] = useState(false);
+  const [newPatientName, setNewPatientName] = useState("");
+  const [newPatientGender, setNewPatientGender] = useState("male");
+  const [newPatientPhone, setNewPatientPhone] = useState("");
+  const [newPatientDob, setNewPatientDob] = useState("");
 
   async function loadAdmissions() {
     setLoading(true);
@@ -75,6 +80,8 @@ export default function RegistrarDashboard() {
       const result = await get<{ items: AdmissionRow[] }>("/admissions/list.php", {
         limit: "200",
         status: statusFilter === "all" ? undefined : statusFilter,
+        ward: wardFilter === "all" ? undefined : wardFilter,
+        search: search.trim() || undefined,
       });
       setAdmissions(result.items ?? []);
     } catch (error) {
@@ -96,7 +103,7 @@ export default function RegistrarDashboard() {
   useEffect(() => {
     loadAdmissions();
     loadBeds();
-  }, [statusFilter]);
+  }, [statusFilter, wardFilter, search]);
 
   const wards = useMemo(
     () => [...new Set(beds.map((bed) => bed.ward).filter((value): value is string => Boolean(value)))],
@@ -132,6 +139,38 @@ export default function RegistrarDashboard() {
       setPatientMatches(result.items ?? []);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to search patients");
+    }
+  }
+
+  async function registerPatient() {
+    if (!permissions.canRegisterPatients) {
+      toast.error("You do not have permission to register patients");
+      return;
+    }
+    if (!newPatientName.trim()) {
+      toast.error("Patient name is required");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const patient = await post<PatientRow>("/patients/create.php", {
+        fullName: newPatientName.trim(),
+        gender: newPatientGender,
+        phone: newPatientPhone.trim() || null,
+        dateOfBirth: newPatientDob || null,
+        patientType: "outdoor",
+        registrationComplete: true,
+      });
+      setSelectedPatient(patient);
+      setShowRegister(false);
+      setNewPatientName("");
+      setNewPatientPhone("");
+      setNewPatientDob("");
+      toast.success("Central patient registered; no admission was created");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to register patient");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -206,7 +245,11 @@ export default function RegistrarDashboard() {
     }
   }
 
-  if (!permissions.canViewAllAdmittedPatients) {
+  if (
+    !permissions.canViewAllAdmittedPatients &&
+    !permissions.canViewDepartmentPatients &&
+    permissions.canManageAdmissions === false
+  ) {
     return (
       <div className="mx-auto mt-16 max-w-md p-8 text-center">
         <ShieldCheck className="mx-auto mb-3 h-12 w-12 text-muted-foreground" />
@@ -219,6 +262,9 @@ export default function RegistrarDashboard() {
 
   const admittedCount = admissions.filter((row) => row.status === "admitted").length;
   const dischargedCount = admissions.filter((row) => row.status === "discharged").length;
+  const pendingCount = admissions.filter((row) => row.status === "pending").length;
+  const bedAwaitingCount = admissions.filter((row) => !row.bed_number && row.status !== "discharged").length;
+  const consultantAwaitingCount = admissions.filter((row) => !row.admitting_doctor && row.status !== "discharged").length;
 
   return (
     <div className="flex min-h-0 flex-col bg-background" data-ocid="registrar.page">
@@ -226,7 +272,7 @@ export default function RegistrarDashboard() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Users className="h-5 w-5 text-green-700" />
-            <div><h1 className="text-base font-bold">Registrar Admissions</h1><p className="text-xs text-muted-foreground">{admittedCount} admitted · {dischargedCount} discharged</p></div>
+            <div><h1 className="text-base font-bold">Registrar Admissions</h1><p className="text-xs text-muted-foreground">{admittedCount} admitted · {pendingCount} pending · {bedAwaitingCount} await bed · {consultantAwaitingCount} await consultant</p></div>
           </div>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={() => { loadAdmissions(); loadBeds(); }}><RefreshCw className="mr-1 h-4 w-4" /> Refresh</Button>
@@ -293,7 +339,19 @@ export default function RegistrarDashboard() {
               <div className="flex gap-2">
                 <Input value={patientSearch} onChange={(event) => setPatientSearch(event.target.value)} placeholder="Search patient name or register number" />
                 <Button variant="outline" onClick={searchPatients}>Search</Button>
+                {permissions.canRegisterPatients && (
+                  <Button variant="outline" onClick={() => setShowRegister((current) => !current)}>Register New</Button>
+                )}
               </div>
+              {showRegister && (
+                <div className="grid gap-3 rounded-lg border p-3 md:grid-cols-2">
+                  <div><Label>Full name *</Label><Input value={newPatientName} onChange={(event) => setNewPatientName(event.target.value)} /></div>
+                  <div><Label>Gender *</Label><Select value={newPatientGender} onValueChange={setNewPatientGender}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="male">Male</SelectItem><SelectItem value="female">Female</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent></Select></div>
+                  <div><Label>Phone</Label><Input value={newPatientPhone} onChange={(event) => setNewPatientPhone(event.target.value)} /></div>
+                  <div><Label>Date of birth</Label><Input type="date" value={newPatientDob} onChange={(event) => setNewPatientDob(event.target.value)} /></div>
+                  <div className="md:col-span-2 flex justify-end"><Button disabled={submitting} onClick={registerPatient}>Register Central Patient</Button></div>
+                </div>
+              )}
               {patientMatches.length > 0 && (
                 <div className="max-h-40 space-y-2 overflow-y-auto">
                   {patientMatches.map((patient) => (
@@ -328,7 +386,12 @@ export default function RegistrarDashboard() {
                 <div><Label className="text-muted-foreground">Status</Label><p className="capitalize">{selectedAdmission.status}</p></div>
                 <div><Label className="text-muted-foreground">Bed</Label><p>{selectedAdmission.bed_number || "Unassigned"}</p></div>
                 <div><Label className="text-muted-foreground">Department</Label><p>{selectedAdmission.department || "—"}</p></div>
+                <div><Label className="text-muted-foreground">Admission ID</Label><p>#{selectedAdmission.id}</p></div>
+                <div><Label className="text-muted-foreground">Patient ID</Label><p>#{selectedAdmission.patient_id}</p></div>
               </div>
+              <Button variant="outline" size="sm" onClick={() => { window.location.href = `/PatientProfile?id=${selectedAdmission.patient_id}`; }}>
+                Open Central Patient Profile
+              </Button>
               {selectedAdmission.status !== "discharged" && (
                 <>
                   <div><Label>Transfer destination bed</Label><Select value={selectedBed} onValueChange={setSelectedBed}><SelectTrigger><SelectValue placeholder="Select available bed" /></SelectTrigger><SelectContent>{availableBeds.map((bed) => <SelectItem key={bed.id} value={String(bed.id)}>{bed.bed_number} · {bed.ward || "General"}</SelectItem>)}</SelectContent></Select></div>

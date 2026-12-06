@@ -6,13 +6,10 @@
 import { storage } from "../lib/storageAdapter";
 import type {
   AllergyOverrideRecord,
-  FamilyHistoryRisk,
   VaccinationRecord,
 } from "../types";
 
-const PATIENT_SUBMISSIONS_KEY = "medicare_patient_submissions";
 const VACCINATION_KEY_PREFIX = "vaccination_";
-const FAMILY_HISTORY_RISK_KEY_PREFIX = "family_history_risk_";
 const ALLERGY_OVERRIDES_KEY_PREFIX = "allergy_overrides_";
 
 export interface PatientSubmission {
@@ -74,7 +71,6 @@ export interface ProblemItem {
 }
 
 const COMPLAINTS_KEY_PREFIX = "medicare_complaints_";
-const ADVICE_KEY_PREFIX = "medicare_advice_entries_";
 const DAILY_PROGRESS_KEY_PREFIX = "daily_progress_";
 const PROBLEM_LIST_KEY_PREFIX = "problem_list_";
 
@@ -96,32 +92,6 @@ export function saveComplaints(
   );
 }
 
-export function loadAdviceEntries(patientId: string): AdviceEntry[] {
-  try {
-    const raw = storage.getItem(ADVICE_KEY_PREFIX + patientId);
-    if (raw) return JSON.parse(raw) as AdviceEntry[];
-  } catch {}
-  return [];
-}
-
-export function saveAdviceEntries(
-  patientId: string,
-  entries: AdviceEntry[],
-): void {
-  storage.setItem(ADVICE_KEY_PREFIX + patientId, JSON.stringify(entries));
-}
-
-export function loadSubmissions(): PatientSubmission[] {
-  try {
-    const raw = storage.getItem(PATIENT_SUBMISSIONS_KEY);
-    if (raw) return JSON.parse(raw) as PatientSubmission[];
-  } catch {}
-  return [];
-}
-
-export function saveSubmissions(subs: PatientSubmission[]): void {
-  storage.setItem(PATIENT_SUBMISSIONS_KEY, JSON.stringify(subs));
-}
 
 export function loadDailyProgress(
   doctorEmail: string,
@@ -186,29 +156,6 @@ export function saveVaccinationRecords(
 ): void {
   const key = `${VACCINATION_KEY_PREFIX}${doctorEmail}_${patientId}`;
   storage.setItem(key, JSON.stringify(records));
-}
-
-// ── Family History Risk ───────────────────────────────────────────────────────
-
-export function loadFamilyHistoryRisk(
-  doctorEmail: string,
-  patientId: string,
-): FamilyHistoryRisk | null {
-  try {
-    const key = `${FAMILY_HISTORY_RISK_KEY_PREFIX}${doctorEmail}_${patientId}`;
-    const raw = storage.getItem(key);
-    if (raw) return JSON.parse(raw) as FamilyHistoryRisk;
-  } catch {}
-  return null;
-}
-
-export function saveFamilyHistoryRisk(
-  doctorEmail: string,
-  patientId: string,
-  risk: FamilyHistoryRisk,
-): void {
-  const key = `${FAMILY_HISTORY_RISK_KEY_PREFIX}${doctorEmail}_${patientId}`;
-  storage.setItem(key, JSON.stringify(risk));
 }
 
 // ── Allergy Override Records ──────────────────────────────────────────────────

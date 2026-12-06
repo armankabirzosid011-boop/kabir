@@ -6,6 +6,7 @@ function isSessionRoleConsistent(array $user): bool {
     if ($role === 'admin_content') {
         return $sessionType === 'admin_content';
     }
+
     if ($role === 'patient') {
         return $sessionType === 'patient';
     }
@@ -45,6 +46,22 @@ function authorizeApiEndpoint(array $user): void {
     $endpoint = currentApiEndpoint();
     $role = $user['role'];
 
+    if ($role === 'patient'
+        && $endpoint === 'patients/history.php'
+        && in_array(strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')), ['GET','POST'], true)) {
+        return;
+    }
+    if ($role === 'patient'
+        && $endpoint === 'patients/submissions.php'
+        && in_array(strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')), ['GET','POST'], true)) {
+        return;
+    }
+    if ($role === 'patient'
+        && $endpoint === 'advice/index.php'
+        && strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'GET') {
+        return;
+    }
+
     if ($role === 'admin_content') {
         $allowed = [
             'auth/admin_verify.php',
@@ -75,6 +92,10 @@ function authorizeApiEndpoint(array $user): void {
         'clinical/observations-list.php',
         'investigations/list.php',
         'investigations/get.php',
+        'patients/history.php',
+        'patients/timeline.php',
+        'patients/submissions.php',
+        'advice/index.php',
     ];
     if ($role === 'patient'
         && in_array($endpoint, $patientScopedReads, true)
@@ -150,9 +171,12 @@ function authorizeApiEndpoint(array $user): void {
         'patients/update.php' => ['manage_patient_records'],
         'patients/delete.php' => ['delete_data'],
         'patients/overview.php' => ['view_patients', 'view_assigned_patients', 'view_all_patients'],
+        'patients/history.php' => ['view_patients', 'view_assigned_patients', 'view_all_patients', 'manage_patient_records'],
+        'patients/timeline.php' => ['view_patients', 'view_assigned_patients', 'view_all_patients'],
         'patients/submissions.php' => ['view_patients', 'manage_patient_records'],
         'patients/family-history.php' => ['view_patients', 'manage_patient_records'],
         'patients/referrals.php' => ['view_patients', 'create_referral'],
+        'advice/index.php' => ['manage_patient_records', 'view_assigned_patients', 'view_all_patients', 'view_patients'],
         'patients/overview-migrate.php' => ['manage_patient_records'],
         'visits/list.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients'],
         'visits/get.php' => ['view_assigned_patients', 'view_all_patients', 'view_patients'],

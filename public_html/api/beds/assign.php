@@ -15,7 +15,8 @@ if ($missing) errorResponse('Missing required fields', 400, ['missing_fields' =>
 try {
     $db = Database::getInstance();
     requirePermission('manage_beds');
-    requirePatientScope($user, (int)$input['patientId']);
+    $patientId = (int)$input['patientId'];
+    requirePatientScope($user, $patientId);
     $db->beginTransaction();
     $bedStmt = $db->prepare('SELECT * FROM beds WHERE id = :id FOR UPDATE');
     $bedStmt->execute([':id' => (int)$input['bedId']]);
@@ -23,10 +24,24 @@ try {
     if (!$bed) errorResponse('Bed not found', 404);
     if ($bed['status'] !== 'available') errorResponse('Bed is not available', 409);
     $patientStmt = $db->prepare('SELECT id FROM patients WHERE id=:id');
-    $patientStmt->execute([':id' => (int)$input['patientId']]);
+    $patientStmt->execute([':id' => $patientId]);
     if (!$patientStmt->fetch()) throw new InvalidArgumentException('Patient not found.');
+    $admissionId = (int)($input['admissionId'] ?? $input['admission_id'] ?? 0);
+    if ($admissionId > 0) {
+        $admissionStmt = $db->prepare('SELECT * FROM admissions WHERE id=:id FOR UPDATE');
+        $admissionStmt->execute([':id' => $admissionId]);
+        $admission = $admissionStmt->fetch();
+        if (!$admission) throw new InvalidArgumentException('Admission not found.');
+        requirePatientScope($user, (int)$admission['patient_id']);
+        if ((int)$admission['patient_id'] !== $patientId) throw new InvalidArgumentException('Admission and patient do not match.');
+        if (($admission['status'] ?? '') === 'discharged') throw new InvalidArgumentException('A discharged admission cannot receive a bed.');
+    }
     $stmt = $db->prepare('UPDATE beds SET current_patient_id = :patient_id, status = :status, updated_at = NOW() WHERE id = :id');
-    $stmt->execute([':patient_id' => (int)$input['patientId'], ':status' => 'occupied', ':id' => (int)$input['bedId']]);
+    $stmt->execute([':patient_id' => $patientId, ':status' => 'occupied', ':id' => (int)$input['bedId']]);
+    if ($admissionId > 0) {
+        $db->prepare("UPDATE admissions SET bed_number=:bed_number, ward=:ward, updated_at=NOW() WHERE id=:id")
+            ->execute([':bed_number' => (string)$bed['bed_number'], ':ward' => $bed['ward'] ?? null, ':id' => $admissionId]);
+    }
     $db->commit();
     $fetchStmt = $db->prepare('SELECT b.*, p.full_name as patient_name FROM beds b LEFT JOIN patients p ON b.current_patient_id = p.id WHERE b.id = :id');
     $fetchStmt->execute([':id' => (int)$input['bedId']]);

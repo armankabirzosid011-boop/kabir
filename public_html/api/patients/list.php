@@ -30,6 +30,11 @@ try {
     $where = [];
     $params = [];
 
+    $archiveColumn = $db->query("SHOW COLUMNS FROM patients LIKE 'archive_status'");
+    if ($archiveColumn && $archiveColumn->fetchColumn() && !filter_var(getParam('includeArchived', 'false'), FILTER_VALIDATE_BOOLEAN)) {
+        $where[] = "(p.archive_status IS NULL OR p.archive_status != 'archived')";
+    }
+
     if ($isPatient) {
         $patientId = (int) ($user['patient_id'] ?? 0);
         if ($patientId < 1) {

@@ -18,6 +18,8 @@ try {
     $db = Database::getInstance();
     $db->beginTransaction();
     requirePermission('admit_patient');
+    $reason = trim((string) ($input['diagnosis'] ?? $input['admissionReason'] ?? ''));
+    if ($reason === '') throw new InvalidArgumentException('Admission reason is required.');
     $patientStmt = $db->prepare('SELECT id FROM patients WHERE id=:id');
     $patientStmt->execute([':id' => $patientId]);
     if (!$patientStmt->fetch()) errorResponse('Patient not found.', 404);
@@ -43,6 +45,14 @@ try {
         }
         $bedNumber = (string) $bed['bed_number'];
     }
+    $admittingDoctor = (int) ($input['admittingDoctor'] ?? $input['admitting_doctor'] ?? 0);
+    if ($admittingDoctor > 0) {
+        $doctorStmt = $db->prepare("SELECT id FROM users WHERE id=:id AND is_active=1");
+        $doctorStmt->execute([':id' => $admittingDoctor]);
+        if (!$doctorStmt->fetch()) {
+            throw new InvalidArgumentException('The selected consultant is not active.');
+        }
+    }
     $stmt = $db->prepare('INSERT INTO admissions (patient_id, admission_date, ward, bed_number, department, admitting_doctor, diagnosis_at_admission, status, created_by) VALUES (:patient_id, :admission_date, :ward, :bed_number, :department, :admitting_doctor, :diagnosis, :status, :created_by)');
     $stmt->execute([
         ':patient_id' => $patientId,
@@ -50,8 +60,8 @@ try {
         ':ward' => $input['ward'] ?? null,
         ':bed_number' => $bedNumber ?: null,
         ':department' => $input['department'] ?? null,
-        ':admitting_doctor' => isset($input['admittingDoctor']) ? (int)$input['admittingDoctor'] : null,
-        ':diagnosis' => $input['diagnosis'] ?? null,
+        ':admitting_doctor' => $admittingDoctor ?: null,
+        ':diagnosis' => $reason,
         ':status' => 'admitted',
         ':created_by' => $user['id'],
     ]);
@@ -62,6 +72,18 @@ try {
             SET current_patient_id=:patient_id, status='occupied', updated_at=NOW()
             WHERE id=:bed_id
         ")->execute([':patient_id' => $patientId, ':bed_id' => $bedId]);
+    }
+    if ($admittingDoctor > 0) {
+        $assignmentCheck = $db->prepare("SELECT id FROM patient_consultants WHERE patient_id=:patient_id AND consultant_id=:consultant_id LIMIT 1");
+        $assignmentCheck->execute([':patient_id' => $patientId, ':consultant_id' => $admittingDoctor]);
+        $assignment = $assignmentCheck->fetch();
+        if ($assignment) {
+            $db->prepare("UPDATE patient_consultants SET is_active=1, assigned_at=COALESCE(assigned_at,NOW()) WHERE id=:id")
+                ->execute([':id' => (int)$assignment['id']]);
+        } else {
+            $db->prepare("INSERT INTO patient_consultants (patient_id, consultant_id, is_active, assigned_at) VALUES (:patient_id,:consultant_id,1,NOW())")
+                ->execute([':patient_id' => $patientId, ':consultant_id' => $admittingDoctor]);
+        }
     }
     $fetchStmt = $db->prepare('SELECT a.*, u.full_name as doctor_name, p.full_name as patient_name FROM admissions a LEFT JOIN users u ON a.admitting_doctor = u.id LEFT JOIN patients p ON a.patient_id = p.id WHERE a.id = :id');
     $fetchStmt->execute([':id' => $admissionId]);

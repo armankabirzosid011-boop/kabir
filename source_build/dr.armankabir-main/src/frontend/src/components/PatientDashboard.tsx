@@ -69,9 +69,20 @@ import {
 import type { PatientAccount } from "../hooks/useAdminSave";
 import { getDoctorEmail, getVisitFormData } from "../hooks/useQueries";
 import { storage } from "../lib/storageAdapter";
+import { escapeHtml } from "../lib/printSecurity";
 import {
   useGetClinicalNotesByPatient,
   useGetEncountersByPatient,
+  useCreatePatientMedicalHistory,
+  usePatientMedicalHistory,
+  useReviewPatientMedicalHistory,
+  useGetAppointmentsByPatient,
+  useCreateAppointment,
+  useUpdateAppointment,
+  usePatientSubmissions,
+  useSubmitPatientSubmission,
+  useWithdrawPatientSubmission,
+  useReviewPatientSubmission,
 } from "../hooks/useQueries";
 import { getPermissionsForRole } from "../hooks/useRolePermissions";
 import {
@@ -124,9 +135,7 @@ import type {
   PatientSubmission,
 } from "./patientDashboardTypes";
 import {
-  loadAdviceEntries,
   loadComplaints,
-  saveAdviceEntries,
   saveComplaints,
 } from "./patientDashboardTypes";
 
@@ -283,12 +292,16 @@ const AI_SUGGESTION_BANNERS: Record<
 function RedFlagMonitor({
   patientId,
   latestVitals,
+  familyHistory = [],
+  referrals = [],
   allInvestigations,
   prescriptions,
   diagnoses,
 }: {
   patientId: number;
   latestVitals: Record<string, string> | null;
+  familyHistory?: Array<Record<string, any>>;
+  referrals?: Array<Record<string, any>>;
   allInvestigations: Array<{
     name: string;
     result: string;
@@ -896,8 +909,6 @@ function VitalGraph({
 }
 
 // ── AppointmentsTab ───────────────────────────────────────────────────────────
-const APPOINTMENTS_KEY = "medicare_appointments";
-
 function AppointmentsTab({
   patientId,
   currentRole,
@@ -907,31 +918,10 @@ function AppointmentsTab({
   currentRole: string;
   patientName: string;
 }) {
-  const allAppts = useMemo(() => {
-    try {
-      const raw = storage.getItem(APPOINTMENTS_KEY);
-      if (!raw) return [];
-      const all = JSON.parse(raw) as Array<{
-        id: string;
-        patientName: string;
-        preferredDate: string;
-        preferredTime: string;
-        preferredDoctor: string;
-        status: string;
-        reason?: string;
-        createdAt: string;
-        patientId?: string;
-      }>;
-      if (!patientId) return all;
-      return all.filter(
-        (a) =>
-          a.patientId === String(patientId) ||
-          a.patientName?.toLowerCase() === patientName.toLowerCase(),
-      );
-    } catch {
-      return [];
-    }
-  }, [patientId, patientName]);
+  const appointmentQuery = useGetAppointmentsByPatient(patientId);
+  const createMutation = useCreateAppointment();
+  const updateMutation = useUpdateAppointment();
+  const allAppts = appointmentQuery.data ?? [];
 
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({
@@ -942,10 +932,10 @@ function AppointmentsTab({
   });
 
   const upcoming = allAppts.filter(
-    (a) => a.status !== "cancelled" && new Date(a.preferredDate) >= new Date(),
+    (a) => a.status !== "cancelled" && a.status !== "no_show" && new Date(`${a.appointmentDate}T${a.appointmentTime ?? "00:00"}`) >= new Date(),
   );
   const past = allAppts.filter(
-    (a) => a.status === "cancelled" || new Date(a.preferredDate) < new Date(),
+    (a) => a.status === "cancelled" || a.status === "no_show" || new Date(`${a.appointmentDate}T${a.appointmentTime ?? "00:00"}`) < new Date(),
   );
 
   function createAppointment() {
@@ -953,38 +943,39 @@ function AppointmentsTab({
       toast.error("Please set date and time");
       return;
     }
-    try {
-      const raw = storage.getItem(APPOINTMENTS_KEY);
-      const all = raw ? JSON.parse(raw) : [];
-      all.push({
-        id: Date.now().toString(36),
-        patientId: String(patientId),
-        patientName,
-        phone: "",
-        preferredDoctor: form.preferredDoctor || "Dr. Arman Kabir",
-        preferredDate: form.preferredDate,
-        preferredTime: form.preferredTime,
-        reason: form.reason,
-        status: "pending",
-        createdAt: new Date().toISOString(),
-        createdBy: currentRole,
-      });
-      storage.setItem(APPOINTMENTS_KEY, JSON.stringify(all));
-      toast.success("Appointment created");
-      setShowForm(false);
-      setForm({
-        preferredDate: "",
-        preferredTime: "",
-        preferredDoctor: "",
-        reason: "",
-      });
-    } catch {
-      toast.error("Failed to create appointment");
+    if (!patientId) {
+      toast.error("A central patient record is required");
+      return;
     }
+    createMutation.mutate({
+      patientId,
+      patientName,
+      appointmentDate: form.preferredDate,
+      appointmentTime: form.preferredTime,
+      chiefComplaint: form.reason || undefined,
+      type: "regular",
+      status: "scheduled",
+    }, {
+      onSuccess: () => {
+        toast.success("Appointment created");
+        setShowForm(false);
+        setForm({ preferredDate: "", preferredTime: "", preferredDoctor: "", reason: "" });
+      },
+      onError: (error) => toast.error(error instanceof Error ? error.message : "Failed to create appointment"),
+    });
   }
 
   return (
     <div className="space-y-4">
+      {appointmentQuery.isLoading && (
+        <div className="rounded-xl border bg-white py-8 text-center text-sm text-muted-foreground">Loading appointments...</div>
+      )}
+      {appointmentQuery.isError && (
+        <div className="rounded-xl border border-red-200 bg-red-50 py-8 text-center">
+          <p className="text-sm text-red-700">Unable to load appointments.</p>
+          <Button size="sm" variant="outline" className="mt-3" onClick={() => appointmentQuery.refetch()}>Retry</Button>
+        </div>
+      )}
       {(currentRole === "doctor" ||
         currentRole === "admin" ||
         currentRole === "staff" ||
@@ -1088,11 +1079,11 @@ function AppointmentsTab({
               >
                 <div>
                   <p className="font-medium text-sm text-green-800">
-                    {a.preferredDate} — {a.preferredTime}
+                    {a.appointmentDate} — {a.appointmentTime ?? "Not set"}
                   </p>
-                  <p className="text-xs text-green-600">{a.preferredDoctor}</p>
-                  {a.reason && (
-                    <p className="text-xs text-gray-500">{a.reason}</p>
+                  <p className="text-xs text-green-600">{a.doctorName ?? "Doctor not assigned"}</p>
+                  {a.chiefComplaint && (
+                    <p className="text-xs text-gray-500">{a.chiefComplaint}</p>
                   )}
                 </div>
                 <Badge
@@ -1100,6 +1091,23 @@ function AppointmentsTab({
                 >
                   {a.status}
                 </Badge>
+                {["scheduled","confirmed","requested","pending_confirmation"].includes(a.status) && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="ml-2 h-7 text-xs text-red-700"
+                    onClick={() => updateMutation.mutate({
+                      id: a.id,
+                      status: "cancelled",
+                      notes: "Cancelled from Patient Dashboard",
+                    }, {
+                      onSuccess: () => toast.success("Appointment cancelled"),
+                      onError: (error) => toast.error(error instanceof Error ? error.message : "Unable to cancel appointment"),
+                    })}
+                  >
+                    Cancel
+                  </Button>
+                )}
               </div>
             ))}
           </div>
@@ -1120,9 +1128,9 @@ function AppointmentsTab({
               >
                 <div>
                   <p className="font-medium text-sm text-gray-700">
-                    {a.preferredDate} — {a.preferredTime}
+                    {a.appointmentDate} — {a.appointmentTime ?? "Not set"}
                   </p>
-                  <p className="text-xs text-gray-500">{a.preferredDoctor}</p>
+                  <p className="text-xs text-gray-500">{a.doctorName ?? "Doctor not assigned"}</p>
                 </div>
                 <Badge className="text-xs border-0 bg-gray-100 text-gray-600">
                   {a.status}
@@ -1976,6 +1984,8 @@ interface PatientDashboardInnerProps {
   sortedVisits: Visit[];
   latestVisit: Visit | null;
   latestVitals: Record<string, string> | null;
+  familyHistory?: Array<Record<string, any>>;
+  referrals?: Array<Record<string, any>>;
   vitalsHistory: Array<Record<string, unknown>>;
   allInvestigations: Array<{
     date: string;
@@ -2018,6 +2028,8 @@ export default function PatientDashboardInner({
   sortedVisits,
   latestVisit,
   latestVitals,
+  familyHistory = [],
+  referrals = [],
   vitalsHistory,
   allInvestigations,
   invByName,
@@ -2042,6 +2054,13 @@ export default function PatientDashboardInner({
   // ── Derive granular permissions from viewerRole ───────────────────────────────
   // Falls back to full doctor perms when no viewerRole is supplied (backward compat)
   const permissions = getPermissionsForRole(viewerRole ?? "doctor");
+  const centralHistoryQuery = usePatientMedicalHistory(patientId);
+  const createHistoryMutation = useCreatePatientMedicalHistory();
+  const reviewHistoryMutation = useReviewPatientMedicalHistory();
+  const [historyTitle, setHistoryTitle] = useState("");
+  const [historyCategory, setHistoryCategory] = useState("medical_history");
+  const [historyDescription, setHistoryDescription] = useState("");
+  const [prescriptionSearch, setPrescriptionSearch] = useState("");
 
   const registerNo = (patient as Record<string, unknown>).registerNumber as
     | string
@@ -2062,22 +2081,48 @@ export default function PatientDashboardInner({
   const [showReferralModal, setShowReferralModal] = useState(false);
 
   // ── Advice ────────────────────────────────────────────────────────────────────
-  const [adviceEntries, setAdviceEntries] = useState<AdviceEntry[]>(() =>
-    loadAdviceEntries(String(patientId)),
-  );
+  const [adviceEntries, setAdviceEntries] = useState<AdviceEntry[]>([]);
+  const [adviceLoading, setAdviceLoading] = useState(true);
+  const [adviceError, setAdviceError] = useState(false);
+  const loadAdvice = useCallback(async () => {
+    if (!patientId) return;
+    setAdviceLoading(true);
+    setAdviceError(false);
+    try {
+      const result = await get<{ items: Array<Record<string, any>> }>("/advice/index.php", {
+        patient_id: patientId,
+      });
+      setAdviceEntries((result.items ?? []).map((item) => ({
+        id: String(item.id),
+        patientId: String(item.patient_id),
+        text: String(item.content_snapshot ?? ""),
+        date: String(item.published_at ?? item.assigned_at ?? item.created_at ?? ""),
+        addedBy: String(item.author_name ?? "Authorized user"),
+        source: String(item.category ?? "Doctor's Note"),
+      })));
+    } catch {
+      setAdviceError(true);
+    } finally {
+      setAdviceLoading(false);
+    }
+  }, [patientId]);
+  useEffect(() => {
+    void loadAdvice();
+  }, [loadAdvice]);
   const [newAdviceText, setNewAdviceText] = useState("");
   const [newAdviceDate, setNewAdviceDate] = useState(
     format(new Date(), "yyyy-MM-dd"),
   );
 
   // ── Submissions ────────────────────────────────────────────────────────────────
+  const submissionQuery = usePatientSubmissions(patientId);
+  const submitSubmissionMutation = useSubmitPatientSubmission();
+  const withdrawSubmissionMutation = useWithdrawPatientSubmission();
+  const reviewSubmissionMutation = useReviewPatientSubmission();
   const [submissions, setSubmissions] = useState<PatientSubmission[]>([]);
   useEffect(() => {
-    get<{ items: Array<Record<string, any>> }>("/patients/submissions.php", {
-      patient_id: patientId,
-    })
-      .then((result) => {
-        setSubmissions((result.items ?? []).map((item) => ({
+    const result = submissionQuery.data;
+    setSubmissions((result?.items ?? []).map((item) => ({
           id: String(item.id),
           patientId: String(item.patient_id),
           type: item.submission_type === "vitals" ? "vitals"
@@ -2087,48 +2132,39 @@ export default function PatientDashboardInner({
           timestamp: item.created_at,
           status: item.status,
         })) as PatientSubmission[]);
-      })
-      .catch(() => setSubmissions([]));
-  }, [patientId]);
+  }, [submissionQuery.data]);
   const patientSubmissions = useMemo(
     () => submissions.filter((s) => s.patientId === String(patientId)),
     [submissions, patientId],
   );
   const pendingCount = patientSubmissions.filter(
-    (s) => s.status === "pending",
+    (s) => ["pending","under_review","clarification_required"].includes(s.status),
   ).length;
 
   function approveSubmission(id: string) {
-    post("/patients/submissions.php", {
-      action: "review",
-      submission_id: Number(id),
+    reviewSubmissionMutation.mutate({
+      id: Number(id),
       status: "approved",
-    })
-      .then(() => {
-        setSubmissions((current) =>
-          current.map((submission) =>
-            submission.id === id ? { ...submission, status: "approved" } : submission,
-          ),
-        );
-        toast.success("Submission approved");
-      })
-      .catch((error) => toast.error(error instanceof Error ? error.message : "Unable to approve submission"));
+    }, {
+      onSuccess: () => toast.success("Submission approved"),
+      onError: (error) => toast.error(error instanceof Error ? error.message : "Unable to approve submission"),
+    });
   }
   function rejectSubmission(id: string) {
-    post("/patients/submissions.php", {
-      action: "review",
-      submission_id: Number(id),
+    reviewSubmissionMutation.mutate({
+      id: Number(id),
       status: "rejected",
-    })
-      .then(() => {
-        setSubmissions((current) =>
-          current.map((submission) =>
-            submission.id === id ? { ...submission, status: "rejected" } : submission,
-          ),
-        );
-        toast.success("Submission rejected");
-      })
-      .catch((error) => toast.error(error instanceof Error ? error.message : "Unable to reject submission"));
+      note: "Rejected by authorized staff",
+    }, {
+      onSuccess: () => toast.success("Submission rejected"),
+      onError: (error) => toast.error(error instanceof Error ? error.message : "Unable to reject submission"),
+    });
+  }
+  function withdrawSubmission(id: string) {
+    withdrawSubmissionMutation.mutate(Number(id), {
+      onSuccess: () => toast.success("Submission withdrawn"),
+      onError: (error) => toast.error(error instanceof Error ? error.message : "Unable to withdraw submission"),
+    });
   }
 
   // ── Drug Reminders ────────────────────────────────────────────────────────────
@@ -2278,60 +2314,31 @@ export default function PatientDashboardInner({
       type = "investigation";
       data = { ...invFields };
     }
-    post("/patients/submissions.php", {
-      action: "submit",
+    submitSubmissionMutation.mutate({
       patient_id: patientId,
       submission_type: type,
       submission_data: data,
-    })
-      .then(() => {
-        setSubmissions((current) => [
-          {
-            id: `pending-${Date.now()}`,
-            patientId: String(patientId),
-            type,
-            data,
-            timestamp: new Date().toISOString(),
-            status: "pending",
-          },
-          ...current,
-        ]);
-      })
-      .catch((error) => toast.error(error instanceof Error ? error.message : "Unable to submit health update"));
-
-    // Role-specific confirmation messages
-    if (type === "vitals") {
-      toast.success(
-        "✓ Vitals submitted — your doctor will review this shortly",
-        {
-          duration: 5000,
-        },
-      );
-    } else if (type === "complaint") {
-      toast.success("✓ Submitted — your doctor will review this", {
-        duration: 5000,
-      });
-    } else if (type === "investigation") {
-      toast.success(
-        "📋 Submitted for approval — your doctor will review before it appears in your record",
-        { duration: 6000 },
-      );
-    } else {
-      toast.success("Submitted! Awaiting doctor approval.");
-    }
-
-    setShowSubmitPanel(false);
-    setComplaint("");
-    setVitalFields({
-      systolic: "",
-      diastolic: "",
-      pulse: "",
-      temp: "",
-      spo2: "",
-      weight: "",
-      height: "",
+    }, {
+      onSuccess: (result) => {
+        if (type === "vitals") toast.success("Vitals submitted for review");
+        else if (type === "investigation") toast.success("Investigation information submitted for review");
+        else toast.success("Health submission submitted");
+        setShowSubmitPanel(false);
+        setComplaint("");
+        setVitalFields({
+          systolic: "",
+          diastolic: "",
+          pulse: "",
+          temp: "",
+          spo2: "",
+          weight: "",
+          height: "",
+        });
+        setInvFields({ name: "", date: "", result: "", unit: "" });
+        if (result.status) submissionQuery.refetch();
+      },
+      onError: (error) => toast.error(error instanceof Error ? error.message : "Unable to submit health update"),
     });
-    setInvFields({ name: "", date: "", result: "", unit: "" });
   }
 
   const bmi = (() => {
@@ -3132,6 +3139,40 @@ export default function PatientDashboardInner({
                   </div>
                 )}
 
+              {familyHistory.length > 0 && (
+                <div className="rounded-xl border border-border bg-card p-4">
+                  <h3 className="mb-3 text-sm font-semibold">Family History</h3>
+                  <div className="space-y-2">
+                    {familyHistory.slice(0, 8).map((item) => (
+                      <div key={String(item.id)} className="text-sm">
+                        <span className="font-medium">{String(item.condition_name)}</span>
+                        <span className="text-muted-foreground"> — {String(item.relationship)}</span>
+                        {item.review_status && (
+                          <Badge variant="outline" className="ml-2 capitalize">{String(item.review_status)}</Badge>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {referrals.length > 0 && (
+                <div className="rounded-xl border border-border bg-card p-4">
+                  <h3 className="mb-3 text-sm font-semibold">Central Referrals</h3>
+                  <div className="space-y-2">
+                    {referrals.slice(0, 5).map((item) => (
+                      <div key={String(item.id)} className="flex items-center justify-between gap-3 text-sm">
+                        <div>
+                          <p className="font-medium">{String(item.referral_reason)}</p>
+                          <p className="text-xs text-muted-foreground">{String(item.referral_date ?? "").slice(0, 10)}</p>
+                        </div>
+                        <Badge variant="outline" className="capitalize">{String(item.status)}</Badge>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Patient data submission panel */}
               {currentRole === "patient" && showSubmitPanel && (
                 <div className="bg-white rounded-xl border border-teal-200 shadow-sm p-5">
@@ -3580,6 +3621,112 @@ export default function PatientDashboardInner({
 
             {/* ── HISTORY ── */}
             <TabsContent value="history" className="space-y-4">
+              <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h3 className="flex items-center gap-2 font-semibold text-gray-800">
+                    <BookOpen className="h-4 w-4 text-indigo-600" /> Central Medical History
+                  </h3>
+                  {(currentRole === "doctor" || currentRole === "admin") && (
+                    <Badge variant="outline">Clinician records</Badge>
+                  )}
+                </div>
+                {centralHistoryQuery.isLoading ? (
+                  <p className="text-sm text-muted-foreground">Loading central history...</p>
+                ) : centralHistoryQuery.isError ? (
+                  <p className="text-sm text-destructive">Unable to load central history.</p>
+                ) : (
+                  <div className="mb-4 space-y-2">
+                    {(centralHistoryQuery.data?.items ?? []).length === 0 ? (
+                      <p className="text-sm text-muted-foreground">No central history recorded.</p>
+                    ) : (
+                      (centralHistoryQuery.data?.items ?? []).map((item) => (
+                        <div key={String(item.id)} className="rounded-lg border p-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="font-medium">{String(item.title)}</p>
+                              {item.description && <p className="mt-1 text-sm text-muted-foreground">{String(item.description)}</p>}
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                {String(item.category).replaceAll("_", " ")} · {String(item.source)} · {String(item.verification_status)}
+                              </p>
+                            </div>
+                            <Badge variant="outline" className="capitalize">{String(item.status)}</Badge>
+                          </div>
+                          {(currentRole === "doctor" || currentRole === "admin") &&
+                            item.verification_status !== "verified" && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="mt-2"
+                                onClick={() => reviewHistoryMutation.mutate({
+                                  action: "verify",
+                                  id: Number(item.id),
+                                  patient_id: patientId,
+                                })}
+                              >
+                                Verify record
+                              </Button>
+                            )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                <div className="grid gap-2 md:grid-cols-[180px_1fr]">
+                  <label className="space-y-1 text-sm">
+                    <span>History category</span>
+                    <select
+                      value={historyCategory}
+                      onChange={(event) => setHistoryCategory(event.target.value)}
+                      className="h-10 w-full rounded-md border border-input bg-background px-3"
+                    >
+                      <option value="medical_history">Medical history</option>
+                      <option value="chronic_condition">Chronic condition</option>
+                      <option value="allergy">Allergy</option>
+                      <option value="surgical_history">Surgical history</option>
+                      <option value="family_history">Family history</option>
+                      <option value="medication_history">Medication history</option>
+                      <option value="social_history">Social history</option>
+                      <option value="obstetric_history">Obstetric history</option>
+                      <option value="other_history">Other history</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-sm">
+                    <span>Title</span>
+                    <Input value={historyTitle} onChange={(event) => setHistoryTitle(event.target.value)} placeholder="Record title" />
+                  </label>
+                </div>
+                <label className="mt-2 block space-y-1 text-sm">
+                  <span>Details</span>
+                  <Textarea value={historyDescription} onChange={(event) => setHistoryDescription(event.target.value)} placeholder="Relevant history details" />
+                </label>
+                <div className="mt-3 flex justify-end">
+                  <Button
+                    type="button"
+                    disabled={createHistoryMutation.isPending || !historyTitle.trim()}
+                    onClick={() => {
+                      createHistoryMutation.mutate({
+                        action: "submit",
+                        patient_id: patientId,
+                        category: historyCategory,
+                        title: historyTitle.trim(),
+                        description: historyDescription.trim() || null,
+                      }, {
+                        onSuccess: () => {
+                          setHistoryTitle("");
+                          setHistoryDescription("");
+                          toast.success(currentRole === "patient" ? "History submitted for review" : "Central history saved");
+                        },
+                        onError: (error) => toast.error(error instanceof Error ? error.message : "Unable to save history"),
+                      });
+                    }}
+                  >
+                    {currentRole === "patient" ? "Submit History" : "Add History"}
+                  </Button>
+                </div>
+              </div>
+
               {/* ── Admission History section — admitted patients, clinical roles only ── */}
               {isAdmittedPatient &&
                 currentRole !== "patient" &&
@@ -3708,6 +3855,17 @@ export default function PatientDashboardInner({
                       )}
                   </div>
                 </div>
+                <div className="mb-3">
+                  <Label htmlFor="prescription-search" className="sr-only">Search prescriptions</Label>
+                  <Input
+                    id="prescription-search"
+                    type="search"
+                    value={prescriptionSearch}
+                    onChange={(event) => setPrescriptionSearch(event.target.value)}
+                    placeholder="Search diagnosis or medication"
+                    className="max-w-md"
+                  />
+                </div>
                 {loadingRx ? (
                   <div
                     className="space-y-3"
@@ -3733,6 +3891,15 @@ export default function PatientDashboardInner({
                     <CurrentMedicationList prescriptions={prescriptions} />
 
                     {[...prescriptions]
+                      .filter((rx) => {
+                        const query = prescriptionSearch.trim().toLowerCase();
+                        if (!query) return true;
+                        return [
+                          rx.diagnosis ?? "",
+                          rx.status ?? "",
+                          ...rx.medications.map((med) => `${med.name ?? ""} ${med.drugName ?? ""} ${med.dose ?? ""}`)
+                        ].join(" ").toLowerCase().includes(query);
+                      })
                       .sort((a, b) =>
                         Number(b.prescriptionDate - a.prescriptionDate),
                       )
@@ -3784,6 +3951,9 @@ export default function PatientDashboardInner({
                                     <p className="text-sm font-medium truncate">
                                       {rx.diagnosis ?? "Prescription"}
                                     </p>
+                                    <Badge variant="outline" className="text-[10px] capitalize">
+                                      {(rx as Prescription & { status?: string }).status ?? "issued"}
+                                    </Badge>
                                   </div>
                                   <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1">
                                     <Clock className="w-3 h-3" />
@@ -3927,7 +4097,7 @@ export default function PatientDashboardInner({
                                 ? pad.medications
                                 : [];
                               win.document.write(
-                                `<!DOCTYPE html><html><head><title>Prescription Pad</title><style>body{font-family:Arial,sans-serif;padding:20px}</style></head><body><h2>Prescription — ${String(pad.patientName || "")}</h2><p>Date: ${String(pad.date || "")}</p><p>Diagnosis: ${String(pad.diagnosis || "N/A")}</p><h3>Medications:</h3><ul>${meds.map((m: Record<string, unknown>) => `<li><strong>${String(m.name || "")}</strong> — ${String(m.dose || "")} ${String(m.frequency || "")} ${String(m.duration || "")}</li>`).join("")}</ul></body></html>`,
+                                `<!DOCTYPE html><html><head><title>Prescription Pad</title><style>body{font-family:Arial,sans-serif;padding:20px}</style></head><body><h2>Prescription — ${escapeHtml(pad.patientName || "")}</h2><p>Date: ${escapeHtml(pad.date || "")}</p><p>Diagnosis: ${escapeHtml(pad.diagnosis || "N/A")}</p><h3>Medications:</h3><ul>${meds.map((m: Record<string, unknown>) => `<li><strong>${escapeHtml(m.name || "")}</strong> — ${escapeHtml(m.dose || "")} ${escapeHtml(m.frequency || "")} ${escapeHtml(m.duration || "")}</li>`).join("")}</ul></body></html>`,
                               );
                               win.document.close();
                               win.print();
@@ -3983,7 +4153,14 @@ export default function PatientDashboardInner({
                     </Badge>
                   )}
                 </h3>
-                {patientSubmissions.length === 0 ? (
+                {submissionQuery.isLoading ? (
+                  <div className="py-8 text-center text-sm text-muted-foreground">Loading submissions...</div>
+                ) : submissionQuery.isError ? (
+                  <div className="py-8 text-center">
+                    <p className="text-sm text-destructive">Unable to load submissions.</p>
+                    <Button size="sm" variant="outline" className="mt-3" onClick={() => submissionQuery.refetch()}>Retry</Button>
+                  </div>
+                ) : patientSubmissions.length === 0 ? (
                   <div
                     className="text-center py-8"
                     data-ocid="patient_dashboard.pending.empty_state"
@@ -4048,16 +4225,29 @@ export default function PatientDashboardInner({
                             </td>
                             <td className="py-2.5 px-3">
                               <Badge
-                                className={`text-xs border-0 ${sub.status === "pending" ? "bg-amber-100 text-amber-700" : sub.status === "approved" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}
+                                className={`text-xs border-0 ${sub.status === "pending" || sub.status === "under_review" || sub.status === "clarification_required" ? "bg-amber-100 text-amber-700" : sub.status === "approved" || sub.status === "recorded" ? "bg-green-100 text-green-700" : sub.status === "withdrawn" ? "bg-gray-100 text-gray-700" : "bg-red-100 text-red-700"}`}
                               >
-                                {sub.status === "pending"
-                                  ? "✓ Submitted — Pending Review"
-                                  : sub.status === "approved"
-                                    ? "Approved"
-                                    : "Rejected"}
+                                {sub.status === "pending" ? "Submitted — Pending Review"
+                                  : sub.status === "under_review" ? "Under Review"
+                                  : sub.status === "clarification_required" ? "Correction Requested"
+                                  : sub.status === "recorded" ? "Reviewed and Recorded"
+                                  : sub.status === "approved" ? "Approved"
+                                  : sub.status === "withdrawn" ? "Withdrawn"
+                                  : "Rejected"}
                               </Badge>
                             </td>
                             <td className="py-2.5 px-3">
+                              {currentRole === "patient" && ["pending","under_review","clarification_required"].includes(sub.status) && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-xs text-gray-700"
+                                  disabled={withdrawSubmissionMutation.isPending}
+                                  onClick={() => withdrawSubmission(sub.id)}
+                                >
+                                  Withdraw
+                                </Button>
+                              )}
                               {sub.status === "pending" &&
                                 (currentRole === "doctor" ||
                                   currentRole === "admin") && (
@@ -4293,21 +4483,17 @@ export default function PatientDashboardInner({
                     <Button
                       onClick={() => {
                         if (!newAdviceText.trim()) return;
-                        const entry: AdviceEntry = {
-                          id:
-                            Date.now().toString(36) +
-                            Math.random().toString(36).slice(2),
-                          patientId: String(patientId),
-                          text: newAdviceText.trim(),
-                          date: newAdviceDate || new Date().toISOString(),
-                          addedBy: currentRole,
-                          source: "Doctor's Note",
-                        };
-                        const updated = [entry, ...adviceEntries];
-                        setAdviceEntries(updated);
-                        saveAdviceEntries(String(patientId), updated);
-                        setNewAdviceText("");
-                        toast.success("Advice added");
+                        post<{ id: number; status: string }>("/advice/index.php", {
+                          action: "create",
+                          patient_id: patientId,
+                          title: "Patient advice",
+                          content: newAdviceText.trim(),
+                          category: "Doctor's Note",
+                        }).then((result) => {
+                          setNewAdviceText("");
+                          void loadAdvice();
+                          toast.success("Advice draft created");
+                        }).catch((error) => toast.error(error instanceof Error ? error.message : "Unable to create advice"));
                       }}
                       className="bg-emerald-600 hover:bg-emerald-700 text-white"
                       data-ocid="patient_dashboard.advice.submit_button"
@@ -4322,7 +4508,14 @@ export default function PatientDashboardInner({
                   <Lightbulb className="w-4 h-4 text-emerald-600" /> Advice &
                   Instructions
                 </h3>
-                {adviceEntries.length === 0 ? (
+                {adviceLoading ? (
+                  <p className="text-sm text-muted-foreground text-center py-6">Loading advice...</p>
+                ) : adviceError ? (
+                  <div className="text-center py-6">
+                    <p className="text-sm text-destructive">Unable to load advice.</p>
+                    <Button size="sm" variant="outline" className="mt-3" onClick={() => void loadAdvice()}>Retry</Button>
+                  </div>
+                ) : adviceEntries.length === 0 ? (
                   <p
                     className="text-sm text-gray-400 text-center py-6"
                     data-ocid="patient_dashboard.advice.empty_state"
@@ -4353,11 +4546,13 @@ export default function PatientDashboardInner({
                             <button
                               type="button"
                               onClick={() => {
-                                const updated = adviceEntries.filter(
-                                  (e) => e.id !== entry.id,
-                                );
-                                setAdviceEntries(updated);
-                                saveAdviceEntries(String(patientId), updated);
+                                post("/advice/index.php", {
+                                  action: "withdraw",
+                                  id: Number(entry.id),
+                                }).then(() => {
+                                  void loadAdvice();
+                                  toast.success("Advice withdrawn");
+                                }).catch((error) => toast.error(error instanceof Error ? error.message : "Unable to withdraw advice"));
                               }}
                               className="text-red-400 hover:text-red-600"
                               data-ocid="patient_dashboard.advice.delete_button"

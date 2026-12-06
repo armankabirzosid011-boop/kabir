@@ -13,8 +13,17 @@ handleCors();
 requireMethod('POST');
 
 $user = requireAuth();
-requirePermission('manage_appointments');
 $input = getJsonInput();
+$isPatient = ($user['session_type'] ?? '') === 'patient';
+if ($isPatient) {
+    $requestedStatus = (string)($input['status'] ?? '');
+    if ($requestedStatus !== 'cancelled') {
+        errorResponse('Patient accounts may only cancel their appointments.', 403);
+    }
+    unset($input['patient_id'], $input['doctor_id'], $input['appointment_date'], $input['appointment_time']);
+} else {
+    requirePermission('manage_appointments');
+}
 
 $id = (int)($input['id'] ?? 0);
 if (!$id) {
@@ -68,7 +77,8 @@ try {
             }
         }
         if ($newStatus === 'cancelled' && !hasPermission($user, 'cancel_appointment')
-            && !hasPermission($user, 'manage_appointments')) {
+            && !hasPermission($user, 'manage_appointments')
+            && !$isPatient) {
             errorResponse('You do not have permission to cancel appointments.', 403);
         }
         if ($newStatus === 'confirmed' && !hasPermission($user, 'confirm_appointment')
@@ -165,7 +175,7 @@ try {
     }
     $db->commit();
 
-    logAudit($user['id'], null, 'update', 'appointment', $id);
+    logAudit($user['id'], !empty($existing['patient_id']) ? (int)$existing['patient_id'] : null, 'update', 'appointment', $id);
     
     successResponse(null, 'Appointment updated successfully');
 } catch (\Throwable $e) {

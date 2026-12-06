@@ -78,6 +78,29 @@ export function convertBloodGlucose(value: number, from: GlucoseUnit): number {
 	return from === "mg/dL" ? glucose / 18.0182 : glucose * 18.0182;
 }
 
+export function convertWeightToKg(value: number, unit: "kg" | "lb"): number {
+	const weight = positiveFinite(value, "Weight");
+	return unit === "kg" ? weight : weight * 0.45359237;
+}
+
+export function convertLengthToCm(value: number, unit: "cm" | "m"): number {
+	const length = positiveFinite(value, "Length");
+	return unit === "cm" ? length : length * 100;
+}
+
+export function convertTemperatureToC(
+	value: number,
+	unit: "C" | "F",
+): number {
+	const temperature = unit === "C"
+		? positiveFinite(value, "Temperature")
+		: (value - 32) * (5 / 9);
+	if (!Number.isFinite(temperature)) {
+		throw new RangeError("Temperature must be a finite number.");
+	}
+	return temperature;
+}
+
 export function calculateEstimatedAverageGlucose(hba1cPercent: number): {
 	mgDl: number;
 	mmolL: number;

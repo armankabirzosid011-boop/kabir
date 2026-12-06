@@ -99,7 +99,7 @@ try {
         if ($input['weight'] === null || $input['weight'] === '') {
             $updates[] = 'weight = NULL';
         } else {
-        if (!is_numeric($input['weight']) || (float) $input['weight'] < 0) {
+        if (!is_numeric($input['weight']) || (float) $input['weight'] <= 0) {
             errorResponse('Invalid weight value', 422);
         }
         $updates[] = 'weight = :weight';
@@ -110,7 +110,7 @@ try {
         if ($input['height'] === null || $input['height'] === '') {
             $updates[] = 'height = NULL';
         } else {
-        if (!is_numeric($input['height']) || (float) $input['height'] < 0) {
+        if (!is_numeric($input['height']) || (float) $input['height'] <= 0) {
             errorResponse('Invalid height value', 422);
         }
         $updates[] = 'height = :height';
@@ -133,23 +133,8 @@ try {
         }
     }
     
-    // Handle JSON fields
-    if (array_key_exists('allergies', $input)) {
-        if (!is_array($input['allergies'])) errorResponse('Invalid allergies value', 422);
-        $updates[] = 'allergies = :allergies';
-        $params[':allergies'] = json_encode($input['allergies']);
-    }
-    if (array_key_exists('chronicConditions', $input)) {
-        if (!is_array($input['chronicConditions'])) errorResponse('Invalid chronicConditions value', 422);
-        $updates[] = 'chronic_conditions = :chronic_conditions';
-        $params[':chronic_conditions'] = json_encode($input['chronicConditions']);
-    }
-    if (array_key_exists('pastSurgicalHistory', $input)) {
-        $updates[] = 'past_surgical_history = :past_surgical_history';
-        $params[':past_surgical_history'] = $input['pastSurgicalHistory'] === null || $input['pastSurgicalHistory'] === ''
-            ? null
-            : sanitizeString($input['pastSurgicalHistory']);
-    }
+    // Allergies, chronic conditions, and past surgical history are managed
+    // through patient_medical_history, not demographic profile updates.
     
     if (empty($updates)) {
         errorResponse('No fields to update', 400);

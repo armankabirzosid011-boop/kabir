@@ -58,6 +58,7 @@ export interface MedicalCalculator {
 	category: CalculatorCategory;
 	description: string;
 	formula: string;
+	formulaVersion: string;
 	warning: string;
 	sources: Array<{ label: string; url: string }>;
 	lastReviewed: string;
@@ -84,6 +85,7 @@ const medical = (
 	category: "Patient Calculators",
 	description,
 	formula,
+	formulaVersion: REVIEW_DATE,
 	warning,
 	sources,
 	lastReviewed: REVIEW_DATE,
@@ -266,7 +268,7 @@ const phaseOne: MedicalCalculator[] = [
 		"Estimates average glucose from HbA1c using the ADAG relationship.",
 		"eAG (mg/dL) = 28.7 × HbA1c (%) − 46.7",
 		"An estimate of average glucose, not a diagnostic conversion for an individual. The relationship varies between people and should not replace laboratory interpretation.",
-		[numberField("hba1c", "HbA1c", "%", { min: 0, minExclusive: true })],
+		[numberField("hba1c", "HbA1c", "%", { min: 0, minExclusive: true, max: 20 })],
 		[
 			{
 				label: "NGSP: Convert between NGSP, IFCC and eAG",
@@ -345,7 +347,12 @@ const phaseOne: MedicalCalculator[] = [
 		"Calendar date difference from date of birth to today",
 		"An age estimate based on calendar dates. Check the entered date of birth before relying on the result.",
 		[{ key: "dob", label: "Date of Birth", type: "date" }],
-		[],
+		[
+			{
+				label: "ISO 8601: Date and time format",
+				url: "https://www.iso.org/iso-8601-date-and-time-format.html",
+			},
+		],
 		(values) => {
 			const age = calculateAge(values.dob);
 			const years = `${age.years} year${age.years === 1 ? "" : "s"}`;
@@ -789,6 +796,12 @@ const additionalTools: MedicalCalculator[] = [
 				).toFixed(1),
 				unit: "kg",
 			}),
+			(values) => {
+				const heightCm = parseNumber(values, "height");
+				return heightCm < 152.4
+					? "The Devine equation is only supported for heights of 152.4 cm (5 ft) or more."
+					: null;
+			},
 		),
 		category: "Additional Health Tools",
 	},
@@ -889,6 +902,7 @@ const futureTools = [
 	description:
 		"Planned for a later phase; formula and clinical review are pending.",
 	formula: "Not available yet",
+	formulaVersion: "not-versioned",
 	warning:
 		"This calculator is not implemented. Do not use this card for clinical decisions.",
 	sources: [],

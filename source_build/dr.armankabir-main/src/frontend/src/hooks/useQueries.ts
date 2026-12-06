@@ -4,7 +4,7 @@
  * Business data is never read from browser storage. Every query and mutation
  * delegates to a domain service, which calls PHP and MySQL.
  */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   admissionService,
   appointmentService,
@@ -16,6 +16,97 @@ import {
   visitService,
 } from '../services';
 import type { ClinicalNote, ClinicalOrder, Encounter, Patient, Prescription, UserProfile, Visit, VitalSigns } from '../types';
+import { get, post } from '../lib/apiClient';
+import { patientSubmissionService } from '../services/patientSubmissions';
+
+export function usePatientSubmissions(patientId: number | null) {
+  return useQuery({
+    queryKey: ['patient-submissions', patientId],
+    queryFn: () => patientSubmissionService.list(patientId ?? undefined),
+    enabled: patientId !== null,
+  });
+}
+
+export function useSubmitPatientSubmission() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: patientSubmissionService.submit,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['patient-submissions'] }),
+  });
+}
+
+export function useWithdrawPatientSubmission() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => patientSubmissionService.withdraw(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['patient-submissions'] }),
+  });
+}
+
+export function useReviewPatientSubmission() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, status, note }: { id: number; status: 'under_review' | 'approved' | 'rejected' | 'clarification_required'; note?: string }) =>
+      patientSubmissionService.review(id, status, note),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['patient-submissions'] }),
+  });
+}
+
+export function usePatientOverview(patientId: number | null) {
+  return useQuery({
+    queryKey: ['patient-overview', patientId],
+    queryFn: () => get<Record<string, any>>('/patients/overview.php', { id: String(patientId) }),
+    enabled: patientId !== null,
+  });
+}
+
+export function usePatientMedicalHistory(patientId: number | null) {
+  return useQuery({
+    queryKey: ['patient-medical-history', patientId],
+    queryFn: () => get<{ items: Array<Record<string, any>> }>('/patients/history.php', { patient_id: String(patientId) }),
+    enabled: patientId !== null,
+  });
+}
+
+export function usePatientTimeline(
+  patientId: number | null,
+  filters: { dateFrom?: string; dateTo?: string; types?: string[] } = {},
+) {
+  return useInfiniteQuery({
+    queryKey: ['patient-timeline', patientId, filters],
+    enabled: patientId !== null,
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => get<{ items: Array<Record<string, any>>; pagination: { has_more: boolean } }>(
+      '/patients/timeline.php',
+      {
+        patient_id: String(patientId),
+        page: String(pageParam),
+        limit: '25',
+        date_from: filters.dateFrom,
+        date_to: filters.dateTo,
+        types: filters.types?.join(','),
+      },
+    ),
+    getNextPageParam: (lastPage, allPages) =>
+      lastPage.pagination?.has_more ? allPages.length + 1 : undefined,
+  });
+}
+
+export function useCreatePatientMedicalHistory() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Record<string, any>) => post<{ id: number }>('/patients/history.php', data),
+    onSuccess: (_, data) => qc.invalidateQueries({ queryKey: ['patient-medical-history', data.patient_id] }),
+  });
+}
+
+export function useReviewPatientMedicalHistory() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Record<string, any>) => post<{ id: number }>('/patients/history.php', data),
+    onSuccess: (_, data) => qc.invalidateQueries({ queryKey: ['patient-medical-history', data.patient_id] }),
+  });
+}
 
 export function useGetAllPatients() {
   return useQuery<Patient[]>({ queryKey: ['patients'], queryFn: async () => (await patientService.getAll(100)).items });
@@ -32,7 +123,7 @@ export function useCreatePatient() {
 
 export function useUpdatePatient() {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (data: Parameters<typeof patientService.update>[0]) => patientService.update(data), onSuccess: (_, data) => { qc.invalidateQueries({ queryKey: ['patients'] }); qc.invalidateQueries({ queryKey: ['patient', data.id] }); } });
+  return useMutation({ mutationFn: (data: Parameters<typeof patientService.update>[0]) => patientService.update(data), onSuccess: (_, data) => { qc.invalidateQueries({ queryKey: ['patients'] }); qc.invalidateQueries({ queryKey: ['patient', data.id] }); qc.invalidateQueries({ queryKey: ['patient-overview', data.id] }); } });
 }
 
 export function useDeletePatient() {
@@ -111,6 +202,7 @@ export function useGetAppointments(params?: { limit?: number; date?: string; sta
   });
 }
 export function useCreateAppointment() { const qc = useQueryClient(); return useMutation({ mutationFn: (data: Parameters<typeof appointmentService.create>[0]) => appointmentService.create(data), onSuccess: () => qc.invalidateQueries({ queryKey: ['appointments'] }) }); }
+export function useUpdateAppointment() { const qc = useQueryClient(); return useMutation({ mutationFn: (data: Parameters<typeof appointmentService.update>[0]) => appointmentService.update(data), onSuccess: () => qc.invalidateQueries({ queryKey: ['appointments'] }) }); }
 export function useGetVitalsByPatient(patientId: number | null) { return useQuery({ queryKey: ['vitals', patientId], queryFn: () => vitalService.getByPatient(patientId!), enabled: patientId !== null }); }
 export function useCreateVitals() { const qc = useQueryClient(); return useMutation({ mutationFn: (data: { patientId: number; vitalSigns: VitalSigns; recordedAt?: string }) => vitalService.create(data), onSuccess: (_, d) => qc.invalidateQueries({ queryKey: ['vitals', d.patientId] }) }); }
 

@@ -68,6 +68,9 @@ try {
         if (!hasPermission($user, 'approve_prescription')) {
             throw new InvalidArgumentException('You do not have permission to approve prescriptions.');
         }
+        if ($ownerId === $actorId) {
+            throw new InvalidArgumentException('The creator cannot self-approve this prescription.');
+        }
         $db->prepare('
             UPDATE prescriptions
             SET status=:status, approved_by=:approved_by, approved_at=NOW(), updated_at=NOW()
@@ -216,6 +219,61 @@ try {
             FROM prescription_medications WHERE prescription_id=:old_id
         ');
         $medStmt->execute([':new_id' => $newId, ':old_id' => $id]);
+
+        if (isset($input['medications']) && is_array($input['medications'])) {
+            if (empty($input['medications'])) {
+                throw new InvalidArgumentException('An amended prescription must contain at least one medication.');
+            }
+            $db->prepare('DELETE FROM prescription_medications WHERE prescription_id=:new_id')
+                ->execute([':new_id'=>$newId]);
+            $replacementStmt = $db->prepare('
+                INSERT INTO prescription_medications (
+                    prescription_id, name, dose, frequency, duration, instructions,
+                    drug_form, route, is_prn, prn_condition, sort_order,
+                    generic_name, strength, dose_unit, quantity, refill_count,
+                    timing_instructions, drug_name, is_controlled, dispensed_as,
+                    substituted_brand, prescription_type
+                ) VALUES (
+                    :prescription_id, :name, :dose, :frequency, :duration, :instructions,
+                    :drug_form, :route, :is_prn, :prn_condition, :sort_order,
+                    :generic_name, :strength, :dose_unit, :quantity, :refill_count,
+                    :timing_instructions, :drug_name, :is_controlled, :dispensed_as,
+                    :substituted_brand, :prescription_type
+                )
+            ');
+            foreach ($input['medications'] as $index=>$med) {
+                $name = trim((string)($med['name'] ?? $med['drugName'] ?? ''));
+                $dose = trim((string)($med['dose'] ?? ''));
+                $frequency = trim((string)($med['frequency'] ?? ''));
+                if ($name === '' || $dose === '' || $frequency === '') {
+                    throw new InvalidArgumentException('Medication name, dose and frequency are required.');
+                }
+                $replacementStmt->execute([
+                    ':prescription_id'=>$newId,
+                    ':name'=>$name,
+                    ':dose'=>$dose,
+                    ':frequency'=>$frequency,
+                    ':duration'=>$med['duration'] ?? null,
+                    ':instructions'=>$med['instructions'] ?? null,
+                    ':drug_form'=>$med['drugForm'] ?? $med['drug_form'] ?? null,
+                    ':route'=>$med['route'] ?? null,
+                    ':is_prn'=>isset($med['isPrn']) ? (int)filter_var($med['isPrn'],FILTER_VALIDATE_BOOLEAN) : (isset($med['is_prn']) ? (int)$med['is_prn'] : 0),
+                    ':prn_condition'=>$med['prnCondition'] ?? $med['prn_condition'] ?? null,
+                    ':sort_order'=>$index,
+                    ':generic_name'=>$med['genericName'] ?? $med['generic_name'] ?? null,
+                    ':strength'=>$med['strength'] ?? null,
+                    ':dose_unit'=>$med['doseUnit'] ?? $med['dose_unit'] ?? null,
+                    ':quantity'=>$med['quantity'] ?? null,
+                    ':refill_count'=>isset($med['refillCount']) ? (int)$med['refillCount'] : null,
+                    ':timing_instructions'=>$med['timingInstructions'] ?? $med['timing_instructions'] ?? null,
+                    ':drug_name'=>$med['drugName'] ?? null,
+                    ':is_controlled'=>(int)filter_var($med['isControlled'] ?? false,FILTER_VALIDATE_BOOLEAN),
+                    ':dispensed_as'=>$med['dispensedAs'] ?? null,
+                    ':substituted_brand'=>$med['substitutedBrand'] ?? null,
+                    ':prescription_type'=>$med['prescriptionType'] ?? $rx['source_type'] ?? 'opd',
+                ]);
+            }
+        }
 
         $db->prepare('
             INSERT INTO prescription_events (prescription_id, actor_user_id, action, reason, metadata)

@@ -171,6 +171,12 @@ export default function FloatingMedicalCalculator() {
 								<p className="text-sm text-muted-foreground">
 									{selected.description}
 								</p>
+								<p className="mt-2 text-xs text-muted-foreground">
+									Formula: {selected.formula}
+								</p>
+								<p className="text-xs text-muted-foreground">
+									Formula version: {selected.formulaVersion}
+								</p>
 							</div>
 
 							<div className="grid gap-3 sm:grid-cols-2">
@@ -266,7 +272,7 @@ export default function FloatingMedicalCalculator() {
 							</p>
 							<DialogFooter className="gap-2 sm:gap-2">
 								<Button type="button" variant="outline" onClick={clearInputs}>
-									Clear inputs
+									Reset
 								</Button>
 								<Button type="submit">Calculate</Button>
 								<DialogClose asChild>

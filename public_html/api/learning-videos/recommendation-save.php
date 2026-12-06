@@ -40,6 +40,7 @@ try {
     $patient = $db->prepare("SELECT id FROM patients WHERE id = :id AND status = 'Active'");
     $patient->execute([':id' => $patientId]);
     if (!$patient->fetchColumn()) errorResponse('The selected patient is not authorized.', 404);
+    requirePatientScope($doctor, $patientId);
 
     $db->beginTransaction();
     $recommendedAt = $status === 'published' ? date('Y-m-d H:i:s') : null;
@@ -63,6 +64,18 @@ try {
             ':priority' => $priority, ':status' => $status, ':status2' => $status, ':id' => $id,
         ]);
     } else {
+        $duplicate = $db->prepare(
+            'SELECT id FROM learning_video_recommendations '
+            . 'WHERE video_id=:video_id AND patient_id=:patient_id AND doctor_user_id=:doctor_id '
+            . 'AND status=:status AND archived_at IS NULL LIMIT 1'
+        );
+        $duplicate->execute([
+            ':video_id'=>$videoId, ':patient_id'=>$patientId, ':doctor_id'=>(int)$doctor['id'], ':status'=>$status,
+        ]);
+        if ($existingId = $duplicate->fetchColumn()) {
+            $db->commit();
+            successResponse(['id'=>(int)$existingId,'duplicate_reused'=>true], 'Existing recommendation reused');
+        }
         $stmt = $db->prepare(
             'INSERT INTO learning_video_recommendations '
             . '(video_id, patient_id, doctor_user_id, personal_message, advice_override, follow_up_date, priority, status, recommended_at) '

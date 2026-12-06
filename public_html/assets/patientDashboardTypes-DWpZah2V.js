@@ -1,0 +1,138 @@
+import { z as storage } from "./index-DrHEudX3.js";
+const VACCINATION_KEY_PREFIX = "vaccination_";
+const FAMILY_HISTORY_RISK_KEY_PREFIX = "family_history_risk_";
+const ALLERGY_OVERRIDES_KEY_PREFIX = "allergy_overrides_";
+const COMPLAINTS_KEY_PREFIX = "medicare_complaints_";
+const ADVICE_KEY_PREFIX = "medicare_advice_entries_";
+const DAILY_PROGRESS_KEY_PREFIX = "daily_progress_";
+const PROBLEM_LIST_KEY_PREFIX = "problem_list_";
+function loadComplaints(patientId) {
+  try {
+    const raw = storage.getItem(COMPLAINTS_KEY_PREFIX + patientId);
+    if (raw) return JSON.parse(raw);
+  } catch {
+  }
+  return [];
+}
+function saveComplaints(patientId, complaints) {
+  storage.setItem(
+    COMPLAINTS_KEY_PREFIX + patientId,
+    JSON.stringify(complaints)
+  );
+}
+function loadAdviceEntries(patientId) {
+  try {
+    const raw = storage.getItem(ADVICE_KEY_PREFIX + patientId);
+    if (raw) return JSON.parse(raw);
+  } catch {
+  }
+  return [];
+}
+function saveAdviceEntries(patientId, entries) {
+  storage.setItem(ADVICE_KEY_PREFIX + patientId, JSON.stringify(entries));
+}
+function loadDailyProgress(doctorEmail, patientId) {
+  try {
+    const key = `${DAILY_PROGRESS_KEY_PREFIX}${doctorEmail}_${patientId}`;
+    const raw = storage.getItem(key);
+    if (raw) return JSON.parse(raw);
+  } catch {
+  }
+  return [];
+}
+function saveDailyProgress(doctorEmail, patientId, entries) {
+  const key = `${DAILY_PROGRESS_KEY_PREFIX}${doctorEmail}_${patientId}`;
+  storage.setItem(key, JSON.stringify(entries));
+}
+function loadProblemList(doctorEmail, patientId) {
+  try {
+    const key = `${PROBLEM_LIST_KEY_PREFIX}${doctorEmail}_${patientId}`;
+    const raw = storage.getItem(key);
+    if (raw) return JSON.parse(raw);
+  } catch {
+  }
+  return [];
+}
+function saveProblemList(doctorEmail, patientId, items) {
+  const key = `${PROBLEM_LIST_KEY_PREFIX}${doctorEmail}_${patientId}`;
+  storage.setItem(key, JSON.stringify(items));
+}
+function loadVaccinationRecords(doctorEmail, patientId) {
+  try {
+    const key = `${VACCINATION_KEY_PREFIX}${doctorEmail}_${patientId}`;
+    const raw = storage.getItem(key);
+    if (raw) return JSON.parse(raw);
+  } catch {
+  }
+  return [];
+}
+function saveVaccinationRecords(doctorEmail, patientId, records) {
+  const key = `${VACCINATION_KEY_PREFIX}${doctorEmail}_${patientId}`;
+  storage.setItem(key, JSON.stringify(records));
+}
+function loadFamilyHistoryRisk(doctorEmail, patientId) {
+  try {
+    const key = `${FAMILY_HISTORY_RISK_KEY_PREFIX}${doctorEmail}_${patientId}`;
+    const raw = storage.getItem(key);
+    if (raw) return JSON.parse(raw);
+  } catch {
+  }
+  return null;
+}
+function saveFamilyHistoryRisk(doctorEmail, patientId, risk) {
+  const key = `${FAMILY_HISTORY_RISK_KEY_PREFIX}${doctorEmail}_${patientId}`;
+  storage.setItem(key, JSON.stringify(risk));
+}
+function loadAllergyOverrides(doctorEmail, patientId) {
+  try {
+    const key = `${ALLERGY_OVERRIDES_KEY_PREFIX}${doctorEmail}_${patientId}`;
+    const raw = storage.getItem(key);
+    if (raw) return JSON.parse(raw);
+  } catch {
+  }
+  return [];
+}
+function saveAllergyOverrides(doctorEmail, patientId, overrides) {
+  const key = `${ALLERGY_OVERRIDES_KEY_PREFIX}${doctorEmail}_${patientId}`;
+  storage.setItem(key, JSON.stringify(overrides));
+}
+const EMERGENCY_NOTIFICATIONS_KEY = "emergency_rx_notifications";
+function loadEmergencyNotifications() {
+  try {
+    const raw = storage.getItem(EMERGENCY_NOTIFICATIONS_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+  }
+  return [];
+}
+function saveEmergencyNotifications(notifications) {
+  storage.setItem(
+    EMERGENCY_NOTIFICATIONS_KEY,
+    JSON.stringify(notifications)
+  );
+}
+function addEmergencyNotification(notification) {
+  const existing = loadEmergencyNotifications();
+  const newNotif = {
+    ...notification,
+    id: `emrx_notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+  };
+  saveEmergencyNotifications([newNotif, ...existing]);
+}
+export {
+  addEmergencyNotification as a,
+  loadProblemList as b,
+  saveProblemList as c,
+  loadVaccinationRecords as d,
+  saveVaccinationRecords as e,
+  loadComplaints as f,
+  loadAdviceEntries as g,
+  saveComplaints as h,
+  saveAdviceEntries as i,
+  loadAllergyOverrides as j,
+  saveAllergyOverrides as k,
+  loadDailyProgress as l,
+  loadFamilyHistoryRisk as m,
+  saveFamilyHistoryRisk as n,
+  saveDailyProgress as s
+};

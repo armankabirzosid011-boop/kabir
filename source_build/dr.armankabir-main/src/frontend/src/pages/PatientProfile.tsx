@@ -90,7 +90,6 @@ import PrescriptionForm from "../components/PrescriptionForm";
 import PrescriptionPad from "../components/PrescriptionPad";
 import UpgradedPrescriptionEMR from "../components/UpgradedPrescriptionEMR";
 import VisitForm from "../components/VisitForm";
-import { loadFamilyHistoryRisk } from "../components/patientDashboardTypes";
 import { useAdminAuth } from "../hooks/useAdminAuth";
 import { useEmailAuth } from "../hooks/useEmailAuth";
 import { loadRegistry } from "../hooks/useAdminSave";
@@ -727,45 +726,6 @@ function OverviewTab({
         </div>
       )}
 
-      {/* Family History Risk Summary */}
-      {(() => {
-        const email = getDoctorEmail();
-        const risk = loadFamilyHistoryRisk(email, patientId.toString());
-        if (!risk) return null;
-        const active: string[] = [];
-        if (risk.diabetes) active.push("Diabetes");
-        if (risk.hypertension) active.push("Hypertension");
-        if (risk.ihd) active.push("IHD");
-        if (risk.cancer) active.push("Cancer");
-        if (risk.stroke) active.push("Stroke");
-        if (active.length === 0) return null;
-        return (
-          <div
-            className="bg-amber-50 border border-amber-200 rounded-xl p-4"
-            data-ocid="patient_profile.family_risk_section"
-          >
-            <h3 className="font-semibold text-sm flex items-center gap-2 mb-2 text-amber-800">
-              <ShieldAlert className="w-4 h-4 text-amber-600" />
-              Family History Risk
-            </h3>
-            <div className="flex flex-wrap gap-2">
-              {active.map((r) => (
-                <span
-                  key={r}
-                  className="inline-flex items-center gap-1 bg-amber-100 text-amber-800 border border-amber-300 rounded-full px-2.5 py-1 text-xs font-semibold"
-                >
-                  🔴 {r}
-                </span>
-              ))}
-            </div>
-            {risk.additionalNotes && (
-              <p className="text-xs text-amber-700 mt-2 italic">
-                {risk.additionalNotes}
-              </p>
-            )}
-          </div>
-        );
-      })()}
     </div>
   );
 }
@@ -2661,6 +2621,7 @@ export default function PatientProfile() {
           patientWeight={patient.weight ? String(patient.weight) : undefined}
           patientAddress={patient.address ?? ""}
           patientBloodGroup={patient.bloodGroup ?? ""}
+          patientAllergies={patient.allergies ?? []}
           registerNumber={
             (patient as unknown as { registerNumber?: string })
               .registerNumber ?? ""

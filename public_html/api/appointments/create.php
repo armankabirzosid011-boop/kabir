@@ -13,8 +13,17 @@ handleCors();
 requireMethod('POST');
 
 $user = requireAuth();
-requirePermission('manage_appointments');
 $input = getJsonInput();
+
+$isPatient = ($user['session_type'] ?? '') === 'patient';
+if ($isPatient) {
+    $input['patient_id'] = (int)($user['patient_id'] ?? 0);
+    if ($input['patient_id'] < 1) errorResponse('Patient identity is required.', 403);
+    $input['status'] = 'scheduled';
+    $input['booking_source'] = 'patient_portal';
+} else {
+    requirePermission('manage_appointments');
+}
 
 if (!empty($input['patient_id'])) {
     requirePatientScope($user, (int) $input['patient_id']);
@@ -128,7 +137,7 @@ try {
     ]);
     $db->commit();
 
-    logAudit($user['id'], null, 'create', 'appointment', $appointmentId);
+    logAudit($user['id'], isset($input['patient_id']) ? (int)$input['patient_id'] : null, 'create', 'appointment', $appointmentId);
     
     successResponse([
         'id' => $appointmentId,

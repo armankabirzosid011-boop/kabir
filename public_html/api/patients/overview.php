@@ -52,7 +52,9 @@ try {
     $latestVisit = $visitStmt->fetch() ?: null;
 
     $prescriptions = [];
-    if (hasPermission($user, 'view_prescriptions')) {
+    $canViewPrescriptions = ($user['session_type'] ?? '') === 'patient'
+        || hasPermission($user, 'view_prescriptions');
+    if ($canViewPrescriptions) {
         $rxStmt = $db->prepare("
             SELECT * FROM prescriptions
             WHERE patient_id=:id
@@ -63,7 +65,10 @@ try {
     }
 
     $investigations = [];
-    if (hasPermission($user, 'view_results') || hasPermission($user, 'view_investigation_results')) {
+    $canViewInvestigations = ($user['session_type'] ?? '') === 'patient'
+        || hasPermission($user, 'view_results')
+        || hasPermission($user, 'view_investigation_results');
+    if ($canViewInvestigations) {
         $invStmt = $db->prepare("
             SELECT i.*, ir.result_value, ir.reference_range, ir.unit,
                    ir.verification_status, ir.released_at
@@ -110,6 +115,25 @@ try {
         $referrals = $referralStmt->fetchAll();
     }
 
+    $history = [];
+    $historyTable = $db->query("
+        SELECT COUNT(*) FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='patient_medical_history'
+    ")->fetchColumn();
+    if ((int)$historyTable > 0) {
+        $historyStmt = $db->prepare("
+            SELECT id, category, title, description, source, verification_status, status,
+                   severity, reaction, relationship, onset_date, recorded_date, encounter_id,
+                   recorded_by_user_id, reviewed_by_user_id, reviewed_at, created_at
+            FROM patient_medical_history
+            WHERE patient_id=:id AND status!='inactive'
+            ORDER BY recorded_date DESC, updated_at DESC
+            LIMIT 50
+        ");
+        $historyStmt->execute([':id'=>$id]);
+        $history = $historyStmt->fetchAll();
+    }
+
     $patient['allergies'] = json_decode($patient['allergies'] ?? '[]', true) ?: [];
     $patient['chronic_conditions'] = json_decode($patient['chronic_conditions'] ?? '[]', true) ?: [];
     successResponse([
@@ -121,6 +145,7 @@ try {
         'investigations' => $investigations,
         'family_history' => $familyHistory,
         'referrals' => $referrals,
+        'medical_history' => $history,
     ], 'Patient Overview loaded');
 } catch (Throwable $e) {
     error_log('Patient Overview error: ' . $e->getMessage());

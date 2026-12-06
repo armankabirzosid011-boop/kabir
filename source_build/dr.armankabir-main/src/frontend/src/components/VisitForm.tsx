@@ -40,10 +40,7 @@ import QuestionStepper from "./QuestionStepper";
 import RespiratoryExam from "./RespiratoryExam";
 import SystemicExaminationSection from "./SystemicExaminationSection";
 import { storage } from "../lib/storageAdapter";
-import {
-  loadFamilyHistoryRisk,
-  saveFamilyHistoryRisk,
-} from "./patientDashboardTypes";
+import { get, post } from "../lib/apiClient";
 
 // ─── Examination Quick-fill Templates ─────────────────────────────────────────
 
@@ -825,39 +822,50 @@ export default function VisitForm({
 
   // ─── Family History Risk structured checkboxes ───────────────────────────
   const [familyRisk, setFamilyRisk] = useState<FamilyHistoryRisk>(() => {
-    try {
-      const email = getDoctorEmail();
-      const patientIdStr = patientId?.toString() ?? "new";
-      return (
-        loadFamilyHistoryRisk(email, patientIdStr) ?? {
-          diabetes: false,
-          hypertension: false,
-          ihd: false,
-          cancer: false,
-          stroke: false,
-          additionalNotes: "",
-        }
-      );
-    } catch {
-      return {
-        diabetes: false,
-        hypertension: false,
-        ihd: false,
-        cancer: false,
-        stroke: false,
-        additionalNotes: "",
-      };
-    }
+    return {
+      diabetes: false,
+      hypertension: false,
+      ihd: false,
+      cancer: false,
+      stroke: false,
+      additionalNotes: "",
+    };
   });
 
+  useEffect(() => {
+    if (!patientId) return;
+    get<{ items: Array<Record<string, any>> }>("/patients/family-history.php", { patient_id: String(patientId) })
+      .then((result) => {
+        const names = new Set((result.items ?? []).map((item) => String(item.condition_name).toLowerCase()));
+        setFamilyRisk((current) => ({
+          ...current,
+          diabetes: names.has("diabetes"),
+          hypertension: names.has("hypertension"),
+          ihd: names.has("ihd"),
+          cancer: names.has("cancer"),
+          stroke: names.has("stroke"),
+        }));
+      })
+      .catch(() => {});
+  }, [patientId]);
+
   const saveFamilyRisk = (updated: FamilyHistoryRisk) => {
-    try {
-      const email = getDoctorEmail();
-      const patientIdStr = patientId?.toString() ?? "new";
-      saveFamilyHistoryRisk(email, patientIdStr, updated);
-    } catch {
-      /* ignore */
-    }
+    if (!patientId) return;
+    const conditions = [
+      updated.diabetes ? "Diabetes" : null,
+      updated.hypertension ? "Hypertension" : null,
+      updated.ihd ? "IHD" : null,
+      updated.cancer ? "Cancer" : null,
+      updated.stroke ? "Stroke" : null,
+    ].filter((value): value is string => Boolean(value)).map((conditionName) => ({
+      relationship: "family",
+      condition_name: conditionName,
+    }));
+    post("/patients/family-history.php", {
+      action: "replace",
+      patient_id: patientId,
+      conditions,
+    }).catch(() => {});
   };
 
   // ─── Autosave state ───────────────────────────────────────────────────────

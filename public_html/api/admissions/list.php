@@ -19,6 +19,30 @@ try {
     if ($status) { $where[] = 'a.status = :status'; $params[':status'] = $status; }
     $patientId = getParam('patientId', '');
     if ($patientId) { $where[] = 'a.patient_id = :patient_id'; $params[':patient_id'] = (int)$patientId; }
+    $ward = getParam('ward', '');
+    if ($ward) { $where[] = 'a.ward = :ward'; $params[':ward'] = $ward; }
+    $department = getParam('department', '');
+    if ($department) { $where[] = 'a.department = :department'; $params[':department'] = $department; }
+    $consultant = getParam('consultantId', '');
+    if ($consultant) { $where[] = 'a.admitting_doctor = :consultant'; $params[':consultant'] = (int)$consultant; }
+    $from = getParam('from', '');
+    if ($from) { $where[] = 'a.admission_date >= :from_date'; $params[':from_date'] = $from; }
+    $to = getParam('to', '');
+    if ($to) { $where[] = 'a.admission_date <= :to_date'; $params[':to_date'] = $to; }
+    $search = trim(getParam('search', ''));
+    if ($search) {
+        $where[] = '(p.full_name LIKE :search OR p.register_number LIKE :search2 OR CAST(a.id AS CHAR) LIKE :search3 OR a.bed_number LIKE :search4)';
+        $params[':search'] = "%$search%";
+        $params[':search2'] = "%$search%";
+        $params[':search3'] = "%$search%";
+        $params[':search4'] = "%$search%";
+    }
+    $bedStatus = getParam('bedStatus', '');
+    if ($bedStatus === 'assigned') {
+        $where[] = 'a.bed_number IS NOT NULL';
+    } elseif ($bedStatus === 'unassigned') {
+        $where[] = '(a.bed_number IS NULL OR a.bed_number = "")';
+    }
     $scope = patientScopeFilter($user, $params, 'a.patient_id');
     if ($scope !== null) { $where[] = $scope; }
     $whereClause = 'WHERE ' . implode(' AND ', $where);

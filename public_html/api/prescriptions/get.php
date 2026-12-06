@@ -21,6 +21,10 @@ try {
     $prescription = $stmt->fetch();
     if (!$prescription) errorResponse('Prescription not found', 404);
     requirePatientReadScope($user, (int) $prescription['patient_id'], 'view_prescriptions');
+    if (($user['session_type'] ?? '') === 'patient'
+        && !in_array((string)($prescription['status'] ?? ''), ['issued','cancelled','superseded'], true)) {
+        errorResponse('This prescription is not available to the patient.', 403);
+    }
     $medStmt = $db->prepare('
         SELECT * FROM prescription_medications
         WHERE prescription_id = :id
@@ -37,7 +41,13 @@ try {
         ORDER BY pe.created_at ASC, pe.id ASC
     ');
     $eventStmt->execute([':id' => $id]);
-    $prescription['events'] = $eventStmt->fetchAll();
+    $events = $eventStmt->fetchAll();
+    if (($user['session_type'] ?? '') === 'patient') {
+        $events = array_values(array_filter($events, function(array $event) {
+            return in_array((string)($event['action'] ?? ''), ['issued','cancelled','amended','superseded','amendment_created'], true);
+        }));
+    }
+    $prescription['events'] = $events;
     successResponse($prescription);
 } catch (\Exception $e) {
     error_log('Get prescription error: ' . $e->getMessage());

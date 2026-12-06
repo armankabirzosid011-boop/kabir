@@ -48,6 +48,7 @@ import {
   useGetVisitsByPatient,
   useUpdatePatient,
   useGetVitalsByPatient,
+  usePatientOverview,
 } from "../hooks/useQueries";
 import { getPermissionsForRole } from "../hooks/useRolePermissions";
 import { useRolePermissions } from "../hooks/useRolePermissions";
@@ -55,7 +56,7 @@ import type { Prescription, Visit } from "../types";
 import type { StaffRole } from "../types";
 import { storage } from "../lib/storageAdapter";
 import { investigationService } from "../services/investigations";
-import { get } from "../lib/apiClient";
+import { escapeHtml } from "../lib/printSecurity";
 
 function getAge(dateOfBirth?: number): number | null {
   if (!dateOfBirth) return null;
@@ -161,6 +162,7 @@ export default function PatientDashboard({
   const { data: prescriptions = [], isLoading: loadingRx } =
     useGetPrescriptionsByPatient(patientId ?? null);
   const { data: centralVitals = [] } = useGetVitalsByPatient(patientId);
+  const { data: patientOverview } = usePatientOverview(patientId);
   const [centralInvestigations, setCentralInvestigations] = useState<Array<{
     date: string;
     name: string;
@@ -193,22 +195,8 @@ export default function PatientDashboard({
   }, [patientId]);
 
   useEffect(() => {
-    if (!patientId) {
-      setCurrentAdmission(null);
-      return;
-    }
-    get<{ items: Record<string, any>[] }>("/admissions/list.php", {
-      patientId,
-      limit: "10",
-    })
-      .then((result) => {
-        const active = (result.items ?? []).find((admission) =>
-          !["discharged", "cancelled"].includes(String(admission.status)),
-        );
-        setCurrentAdmission(active ?? null);
-      })
-      .catch(() => setCurrentAdmission(null));
-  }, [patientId]);
+    setCurrentAdmission(patientOverview?.current_admission ?? null);
+  }, [patientOverview]);
   const updateMutation = useUpdatePatient();
   const _createVisitMutation = useCreateVisit();
   const createRxMutation = useCreatePrescription();
@@ -349,13 +337,13 @@ export default function PatientDashboard({
           const d = getVisitFormData(v.id);
           if (d) diag = (d.diagnosis as string) || "";
         } catch {}
-        return `<tr><td>${i + 1}</td><td>${formatTime(v.visitDate)}</td><td>${v.visitType || "—"}</td><td>${diag || "—"}</td></tr>`;
+        return `<tr><td>${i + 1}</td><td>${escapeHtml(formatTime(v.visitDate))}</td><td>${escapeHtml(v.visitType || "—")}</td><td>${escapeHtml(diag || "—")}</td></tr>`;
       })
       .join("");
     const win = window.open("", "_blank");
     if (!win) return;
     win.document.write(
-      `<html><head><title>Visit History - ${patient.fullName}</title><style>body{font-family:sans-serif;padding:20px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:8px;text-align:left}th{background:#f0f0f0;font-weight:bold}h2{color:#0f766e}</style></head><body><h2>Visit History — ${patient.fullName}</h2><p>Register No: ${((patient as Record<string, unknown>).registerNumber as string) || "—"} | Generated: ${new Date().toLocaleDateString()}</p><table><thead><tr><th>#</th><th>Date</th><th>Type</th><th>Diagnosis</th></tr></thead><tbody>${rows}</tbody></table></body></html>`,
+      `<html><head><title>Visit History - ${escapeHtml(patient.fullName)}</title><style>body{font-family:sans-serif;padding:20px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:8px;text-align:left}th{background:#f0f0f0;font-weight:bold}h2{color:#0f766e}</style></head><body><h2>Visit History — ${escapeHtml(patient.fullName)}</h2><p>Register No: ${escapeHtml(((patient as Record<string, unknown>).registerNumber as string) || "—")} | Generated: ${escapeHtml(new Date().toLocaleDateString())}</p><table><thead><tr><th>#</th><th>Date</th><th>Type</th><th>Diagnosis</th></tr></thead><tbody>${rows}</tbody></table></body></html>`,
     );
     win.document.close();
     win.print();
@@ -398,16 +386,16 @@ export default function PatientDashboard({
         const meds = rx.medications
           .map(
             (m) =>
-              `${((m as Record<string, unknown>).drugForm as string) || ""} ${((m as Record<string, unknown>).drugName as string) || m.name || ""} ${m.dose || ""} — ${m.frequency || ""} × ${m.duration || ""}`,
+              `${escapeHtml(((m as Record<string, unknown>).drugForm as string) || "")} ${escapeHtml(((m as Record<string, unknown>).drugName as string) || m.name || "")} ${escapeHtml(m.dose || "")} — ${escapeHtml(m.frequency || "")} × ${escapeHtml(m.duration || "")}`,
           )
           .join("<br/>");
-        return `<tr><td>${i + 1}</td><td>${formatTime(rx.prescriptionDate)}</td><td>${rx.diagnosis || "—"}</td><td>${meds || "—"}</td></tr>`;
+        return `<tr><td>${i + 1}</td><td>${escapeHtml(formatTime(rx.prescriptionDate))}</td><td>${escapeHtml(rx.diagnosis || "—")}</td><td>${meds || "—"}</td></tr>`;
       })
       .join("");
     const win = window.open("", "_blank");
     if (!win) return;
     win.document.write(
-      `<html><head><title>Prescriptions - ${patient.fullName}</title><style>body{font-family:sans-serif;padding:20px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:8px;text-align:left;vertical-align:top}th{background:#f0f0f0;font-weight:bold}h2{color:#0f766e}</style></head><body><h2>Prescriptions — ${patient.fullName}</h2><table><thead><tr><th>#</th><th>Date</th><th>Diagnosis</th><th>Medications</th></tr></thead><tbody>${rows}</tbody></table></body></html>`,
+      `<html><head><title>Prescriptions - ${escapeHtml(patient.fullName)}</title><style>body{font-family:sans-serif;padding:20px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:8px;text-align:left;vertical-align:top}th{background:#f0f0f0;font-weight:bold}h2{color:#0f766e}</style></head><body><h2>Prescriptions — ${escapeHtml(patient.fullName)}</h2><table><thead><tr><th>#</th><th>Date</th><th>Diagnosis</th><th>Medications</th></tr></thead><tbody>${rows}</tbody></table></body></html>`,
     );
     win.document.close();
     win.print();
@@ -437,19 +425,19 @@ export default function PatientDashboard({
           `${i + 1}. ${((m as Record<string, unknown>).drugForm as string) || ""} ${((m as Record<string, unknown>).drugName as string) || m.name || ""} ${m.dose || ""}`.trim();
         const line2 =
           `   ${m.frequency || ""} – ${m.duration || ""} ${m.instructions ? `– ${m.instructions}` : ""}`.trim();
-        return `<p style="margin:2px 0 6px 16px">${line1}<br/><span style="color:#555">${line2}</span></p>`;
+        return `<p style="margin:2px 0 6px 16px">${escapeHtml(line1)}<br/><span style="color:#555">${escapeHtml(line2)}</span></p>`;
       })
       .join("");
     const win = window.open("", "_blank");
     if (!win) return;
-    win.document.write(`<html><head><title>Prescription - ${patient.fullName}</title>
+    win.document.write(`<html><head><title>Prescription - ${escapeHtml(patient.fullName)}</title>
       <style>body{font-family:Georgia,serif;padding:20px;font-size:11pt}h2{color:#0f766e}hr{border:1px solid #ccc;margin:10px 0}</style></head>
       <body>
         <h2>Prescription</h2>
-        <p><strong>Patient:</strong> ${patient.fullName}</p>
-        <p><strong>Register No:</strong> ${((patient as Record<string, unknown>).registerNumber as string) || "—"}</p>
-        <p><strong>Date:</strong> ${formatTime(rx.prescriptionDate)}</p>
-        <p><strong>Diagnosis:</strong> ${rx.diagnosis || "—"}</p>
+        <p><strong>Patient:</strong> ${escapeHtml(patient.fullName)}</p>
+        <p><strong>Register No:</strong> ${escapeHtml(((patient as Record<string, unknown>).registerNumber as string) || "—")}</p>
+        <p><strong>Date:</strong> ${escapeHtml(formatTime(rx.prescriptionDate))}</p>
+        <p><strong>Diagnosis:</strong> ${escapeHtml(rx.diagnosis || "—")}</p>
         <hr/>
         <p><strong>℞ Medications:</strong></p>
         ${meds || "<p>No medications</p>"}
@@ -811,6 +799,8 @@ export default function PatientDashboard({
             sortedVisits={sortedVisits}
             latestVisit={latestVisit}
             latestVitals={latestVitals}
+            familyHistory={patientOverview?.family_history ?? []}
+            referrals={patientOverview?.referrals ?? []}
             vitalsHistory={vitalsHistory}
             allInvestigations={allInvestigations}
             invByName={invByName}
@@ -967,6 +957,8 @@ export default function PatientDashboard({
           }
           patientAddress={patient?.address ?? ""}
           patientBloodGroup={patient?.bloodGroup ?? ""}
+          patientAllergies={patient?.allergies ?? []}
+          patientAllergies={patient?.allergies ?? []}
           initialDiagnosis={rxInitialDiagnosis}
           forceVisitData={rxForceVisitData}
           visitExtendedData={rxVisitExtendedData}
