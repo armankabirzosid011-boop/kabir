@@ -37,11 +37,12 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useEmailAuth } from "../hooks/useEmailAuth";
 import type { MoneyReceiptData, Patient } from "../types";
 import { storage } from "../lib/storageAdapter";
+import { get } from "../lib/apiClient";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -153,6 +154,16 @@ export default function ProcedureLog({
   const [logs, setLogs] = useState<ProcedureRecord[]>(() =>
     loadProcedureLogs(patientId),
   );
+  const [centralOrders, setCentralOrders] = useState<Array<Record<string, any>>>([]);
+  useEffect(() => {
+    get<{ items: Array<Record<string, any>> }>("/procedures/payment.php", {
+      action: "list",
+      patient_id: patientId,
+      limit: "200",
+    })
+      .then((result) => setCentralOrders(result.items ?? []))
+      .catch(() => setCentralOrders([]));
+  }, [patientId]);
 
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -179,9 +190,7 @@ export default function ProcedureLog({
 
   // ── Open form for add / edit ───────────────────────────────────────────────
   function openAdd() {
-    setEditId(null);
-    setForm({ ...emptyForm(), performedBy: doctorName });
-    setShowForm(true);
+    window.location.href = `/ProcedurePayment?patient_id=${encodeURIComponent(patientId)}`;
   }
 
   function openEdit(log: ProcedureRecord) {
@@ -263,9 +272,9 @@ export default function ProcedureLog({
         <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
           <Stethoscope className="w-4 h-4 text-teal-600" />
           Procedure Log
-          {logs.length > 0 && (
+          {centralOrders.length > 0 && (
             <span className="text-xs font-normal text-muted-foreground">
-              ({logs.length})
+              ({centralOrders.length})
             </span>
           )}
         </h2>
@@ -276,9 +285,54 @@ export default function ProcedureLog({
           data-ocid="procedure_log.add_button"
         >
           <Plus className="w-3.5 h-3.5" />
-          Add Procedure
+          Open Central Procedure Workflow
         </Button>
       </div>
+
+      {centralOrders.length > 0 ? (
+        <div className="space-y-2" data-ocid="procedure_log.central_records">
+          {centralOrders.map((order) => (
+            <div
+              key={String(order.id)}
+              className="rounded-xl border border-border bg-card p-3"
+              data-ocid={`procedure_log.central_record.${order.id}`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="font-semibold text-foreground">{order.procedure_name_snapshot}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {order.planned_at
+                      ? new Date(order.planned_at).toLocaleString()
+                      : `Requested ${order.created_at ? new Date(order.created_at).toLocaleDateString() : ""}`}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline">{order.clinical_status}</Badge>
+                  {order.invoice_id && (
+                    <Badge variant={order.payment_status === "paid" ? "default" : "outline"}>
+                      {order.payment_status}
+                    </Badge>
+                  )}
+                </div>
+              </div>
+              {order.follow_up_instructions && (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Follow-up: {order.follow_up_instructions}
+                </p>
+              )}
+              {order.receipts && Array.isArray(order.receipts) && order.receipts.length > 0 && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Receipt: {order.receipts[0].receipt_number}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+          No central procedure records found.
+        </div>
+      )}
 
       {/* ── Form ── */}
       {showForm && (
@@ -538,55 +592,6 @@ export default function ProcedureLog({
         </div>
       )}
 
-      {/* ── Table ── */}
-      {sortedLogs.length === 0 && !showForm ? (
-        <div
-          className="text-center py-12 bg-muted/30 rounded-xl border border-dashed border-border"
-          data-ocid="procedure_log.empty_state"
-        >
-          <Stethoscope className="w-8 h-8 text-muted-foreground/40 mx-auto mb-2" />
-          <p className="text-sm text-muted-foreground">
-            No procedures recorded yet
-          </p>
-          <p className="text-xs text-muted-foreground/70 mt-1">
-            Click "Add Procedure" to record a clinical procedure for{" "}
-            {patient.fullName}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {/* Table header — desktop only */}
-          <div className="hidden md:grid grid-cols-[1.5fr_1fr_1fr_1fr_auto_auto_auto] gap-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide px-3 pb-1 border-b border-border">
-            <span>Procedure</span>
-            <span>Date / Time</span>
-            <span>Performed By</span>
-            <span>Outcome</span>
-            <span>Complic.</span>
-            <span>Consent</span>
-            <span>Actions</span>
-          </div>
-
-          {sortedLogs.map((log, idx) => (
-            <ProcedureRow
-              key={log.id}
-              log={log}
-              index={idx}
-              expanded={expandedId === log.id}
-              onToggle={() =>
-                setExpandedId(expandedId === log.id ? null : log.id)
-              }
-              onEdit={() => openEdit(log)}
-              onDelete={() => handleDelete(log.id)}
-              receiptLabel={
-                log.linkedReceiptId
-                  ? procedureReceipts.find((r) => r.id === log.linkedReceiptId)
-                      ?.receiptNumber
-                  : undefined
-              }
-            />
-          ))}
-        </div>
-      )}
     </div>
   );
 }

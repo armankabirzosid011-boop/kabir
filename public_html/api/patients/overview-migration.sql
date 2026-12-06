@@ -53,3 +53,48 @@ CREATE TABLE IF NOT EXISTS patient_referrals (
     KEY idx_patient_referrals_patient_status (patient_id,status),
     KEY idx_patient_referrals_date (referral_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS patient_referral_events (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    referral_id BIGINT UNSIGNED NOT NULL,
+    actor_user_id INT UNSIGNED NULL,
+    action VARCHAR(64) NOT NULL,
+    previous_status VARCHAR(32) NULL,
+    new_status VARCHAR(32) NULL,
+    reason TEXT NULL,
+    metadata TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_referral_events_referral (referral_id),
+    KEY idx_referral_events_actor (actor_user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS patient_referral_documents (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    referral_id BIGINT UNSIGNED NOT NULL,
+    patient_id INT UNSIGNED NOT NULL,
+    document_type VARCHAR(64) NOT NULL DEFAULT 'supporting_document',
+    original_filename VARCHAR(255) NOT NULL,
+    stored_filename VARCHAR(255) NOT NULL,
+    stored_path VARCHAR(500) NOT NULL,
+    mime_type VARCHAR(100) NOT NULL,
+    file_size INT UNSIGNED NOT NULL,
+    sha256 CHAR(64) NOT NULL,
+    visibility VARCHAR(32) NOT NULL DEFAULT 'staff',
+    uploaded_by INT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_referral_document_hash (referral_id, sha256),
+    KEY idx_referral_documents_referral (referral_id),
+    KEY idx_referral_documents_patient (patient_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS patient_referral_appointments (
+    referral_id BIGINT UNSIGNED NOT NULL,
+    appointment_id BIGINT UNSIGNED NOT NULL,
+    created_by INT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (referral_id, appointment_id),
+    UNIQUE KEY uq_referral_appointment (appointment_id),
+    KEY idx_referral_appointment_referral (referral_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

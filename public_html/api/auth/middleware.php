@@ -227,6 +227,11 @@ function hasPermission(array $user, string $permission): bool {
             'create_procedure_order', 'update_procedure_clinical_status', 'view_procedure_fees',
             'create_procedure_invoice', 'collect_procedure_payment', 'apply_procedure_advance',
             'print_procedure_receipt', 'cancel_procedure_order',
+            'apply_procedure_discount',
+            'view_investigation_catalogue', 'manage_investigation_catalogue',
+            'view_investigation_orders', 'view_investigation_results',
+            'create_investigation_invoice', 'collect_investigation_payment',
+            'apply_investigation_discount', 'print_investigation_receipt',
             'manage_footer',
             'manage_doctor_cvs',
             'view_doctor_profiles',
@@ -406,6 +411,9 @@ function hasPermission(array $user, string $permission): bool {
             'view_procedure_catalogue', 'view_procedure_orders', 'view_procedure_fees',
             'create_procedure_invoice', 'collect_procedure_payment',
             'apply_procedure_advance', 'print_procedure_receipt',
+            'apply_procedure_discount',
+            'create_investigation_invoice', 'collect_investigation_payment',
+            'apply_investigation_discount',
         ],
         'reception' => [
             'view_patients',
@@ -423,6 +431,8 @@ function hasPermission(array $user, string $permission): bool {
             'view_procedure_catalogue', 'view_procedure_orders', 'view_procedure_fees',
             'create_procedure_invoice', 'collect_procedure_payment',
             'apply_procedure_advance', 'print_procedure_receipt',
+            'apply_procedure_discount',
+            'create_investigation_invoice', 'collect_investigation_payment',
             'view_appointment_payment', 'view_appointment_fee',
             'create_appointment_invoice', 'record_appointment_payment',
             'apply_appointment_advance',
@@ -450,6 +460,7 @@ function hasPermission(array $user, string $permission): bool {
         'patient' => [
             'view_appointments', 'view_admissions', 'view_prescriptions',
             'view_vitals', 'view_results', 'view_investigation_results',
+            'view_procedure_orders',
         ],
     ];
     
@@ -630,16 +641,19 @@ function createAdminSession(int $adminId): string {
  */
 function destroySession(string $token): void {
     $db = Database::getInstance();
-    
-    // Try to delete from all session tables
-    $stmt = $db->prepare('DELETE FROM user_sessions WHERE token = :token');
-    $stmt->execute([':token' => $token, ':token_hash' => $tokenHash]);
-    
-    $stmt = $db->prepare('DELETE FROM patient_sessions WHERE token = :token');
-    $stmt->execute([':token' => $token]);
-    
-    $stmt = $db->prepare('DELETE FROM admin_sessions WHERE token = :token');
-    $stmt->execute([':token' => $token]);
+    $tokenHash = hash('sha256', $token);
+
+    foreach (['user_sessions', 'patient_sessions', 'admin_sessions'] as $table) {
+        $stmt = $db->prepare(
+            "DELETE FROM {$table}
+             WHERE token = :token
+                OR token_hash = :token_hash"
+        );
+        $stmt->execute([
+            ':token' => $token,
+            ':token_hash' => $tokenHash,
+        ]);
+    }
     
     // Also clear the session cookie
     if (isset($_COOKIE['session_token'])) {

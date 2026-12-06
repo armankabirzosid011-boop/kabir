@@ -68,3 +68,52 @@ CREATE TABLE IF NOT EXISTS procedure_financial_links (
     UNIQUE KEY uq_procedure_financial_invoice (invoice_id),
     KEY idx_procedure_financial_item (invoice_item_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS procedure_events (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    procedure_order_id INT UNSIGNED NOT NULL,
+    actor_user_id INT UNSIGNED NULL,
+    action VARCHAR(64) NOT NULL,
+    previous_status VARCHAR(32) NULL,
+    new_status VARCHAR(32) NULL,
+    reason TEXT NULL,
+    metadata TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_procedure_events_order (procedure_order_id),
+    KEY idx_procedure_events_actor (actor_user_id),
+    KEY idx_procedure_events_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS procedure_documentation (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    procedure_order_id INT UNSIGNED NOT NULL,
+    clinical_note_id INT UNSIGNED NULL,
+    performed_at DATETIME NULL,
+    performing_clinician_id INT UNSIGNED NULL,
+    supporting_staff TEXT NULL,
+    pre_procedure_assessment_ref VARCHAR(255) NULL,
+    consent_status VARCHAR(32) NULL,
+    consent_document_ref VARCHAR(500) NULL,
+    findings TEXT NULL,
+    technique TEXT NULL,
+    outcome TEXT NULL,
+    complications TEXT NULL,
+    post_procedure_condition TEXT NULL,
+    follow_up_instructions TEXT NULL,
+    documentation_state VARCHAR(32) NOT NULL DEFAULT 'draft',
+    patient_visible TINYINT(1) NOT NULL DEFAULT 0,
+    original_documentation_id INT UNSIGNED NULL,
+    amendment_reason TEXT NULL,
+    created_by INT UNSIGNED NULL,
+    finalized_by INT UNSIGNED NULL,
+    finalized_at DATETIME NULL,
+    amended_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_procedure_documentation_order (procedure_order_id),
+    KEY idx_procedure_documentation_note (clinical_note_id),
+    KEY idx_procedure_documentation_state (documentation_state)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+

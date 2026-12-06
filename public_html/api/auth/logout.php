@@ -22,7 +22,8 @@ try {
     $token = getBearerToken();
     if ($token !== null) {
         destroySession($token);
-    } elseif (isset($_COOKIE['session_token'])) {
+    }
+    if (isset($_COOKIE['session_token'])) {
         setcookie('session_token', '', [
             'expires' => 1,
             'path' => '/',

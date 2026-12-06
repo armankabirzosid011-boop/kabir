@@ -32,6 +32,7 @@ import { useEmailAuth } from "../hooks/useEmailAuth";
 import { getDoctorEmail } from "../hooks/useQueries";
 import type { Patient, Prescription, Visit } from "../types";
 import { storage } from "../lib/storageAdapter";
+import { get, post } from "../lib/apiClient";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -227,8 +228,30 @@ export default function ReferralLetter({
   );
 
   useEffect(() => {
-    setReferrals(loadReferrals(email, patientId));
-  }, [email, patientId]);
+    get<{ items: any[] }>("/patients/referrals.php", { patient_id: patientId })
+      .then((result) => {
+        const central = (result.items ?? []).map((row: any) => ({
+          id: String(row.id),
+          date: row.referral_date ?? row.created_at ?? new Date().toISOString(),
+          specialist: row.receiving_clinician_name ?? row.referral_destination_department ?? row.receiving_facility ?? "Referral destination",
+          department: row.referral_destination_department ?? row.receiving_facility ?? "",
+          hospital: row.receiving_facility ?? "",
+          urgency: row.priority === "emergency" ? "Emergency" : row.priority === "urgent" ? "Urgent" : "Routine",
+          reason: row.referral_reason ?? "",
+          clinicalSummary: row.clinical_summary ?? "",
+          currentMedications: "",
+          currentVitals: "",
+          status: row.status === "submitted" ? "Sent"
+            : row.status === "accepted" || row.status === "in_progress" ? "Accepted"
+            : row.status === "completed" ? "Completed"
+            : "Draft",
+          createdAt: row.created_at ?? row.referral_date ?? new Date().toISOString(),
+          createdBy: row.referring_clinician_name ?? "Clinical staff",
+        })) as ReferralRecord[];
+        setReferrals(central);
+      })
+      .catch(() => setReferrals([]));
+  }, [patientId]);
 
   // ── Age helper ─────────────────────────────────────────────────────────────
   const age = useMemo(() => {
@@ -248,40 +271,68 @@ export default function ReferralLetter({
   }
 
   // ── Save & print ───────────────────────────────────────────────────────────
-  function handleSaveAndPrint() {
+  async function handleSaveAndPrint() {
     if (!specialist.trim() || !reason.trim()) {
       toast.error("Please fill Specialist and Reason for Referral");
       return;
     }
-    const rec: ReferralRecord = {
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2),
-      date: new Date().toISOString().split("T")[0],
-      specialist: specialist.trim(),
-      department: department.trim(),
-      hospital: hospital.trim(),
-      urgency,
-      reason: reason.trim(),
-      clinicalSummary: clinicalSummary.trim(),
-      currentMedications: meds.trim(),
-      currentVitals: vitals.trim(),
-      status: "Sent",
-      createdAt: new Date().toISOString(),
-      createdBy: doctorName,
-    };
-    const updated = [rec, ...referrals];
-    setReferrals(updated);
-    saveReferrals(email, patientId, updated);
-    setShowLetter(true);
-    setTimeout(() => window.print(), 300);
-    toast.success("Referral letter saved and sent to print");
+    try {
+      const result = await post<{ id: number; status: string }>("/patients/referrals.php", {
+        action: "submit",
+        patient_id: Number(patientId),
+        referral_type: hospital.trim() ? "external" : "internal",
+        referral_reason: reason.trim(),
+        clinical_summary: clinicalSummary.trim(),
+        destination_department: department.trim() || specialist.trim(),
+        receiving_clinician_name: specialist.trim(),
+        receiving_facility: hospital.trim() || null,
+        priority: urgency === "Emergency" ? "emergency" : urgency === "Urgent" ? "urgent" : "routine",
+        patient_visible: true,
+        follow_up_instructions: "",
+        idempotency_key: `referral:${patientId}:${Date.now()}`,
+      });
+      const rec: ReferralRecord = {
+        id: String(result.id),
+        date: new Date().toISOString().split("T")[0],
+        specialist: specialist.trim(),
+        department: department.trim(),
+        hospital: hospital.trim(),
+        urgency,
+        reason: reason.trim(),
+        clinicalSummary: clinicalSummary.trim(),
+        currentMedications: meds.trim(),
+        currentVitals: vitals.trim(),
+        status: "Sent",
+        createdAt: new Date().toISOString(),
+        createdBy: doctorName,
+      };
+      setReferrals([rec, ...referrals]);
+      setShowLetter(true);
+      setTimeout(() => window.print(), 300);
+      toast.success("Central referral submitted");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to submit referral");
+    }
   }
 
   // ── Update status ──────────────────────────────────────────────────────────
-  function updateStatus(id: string, status: ReferralStatus) {
-    const updated = referrals.map((r) => (r.id === id ? { ...r, status } : r));
-    setReferrals(updated);
-    saveReferrals(email, patientId, updated);
-    toast.success(`Status updated to ${status}`);
+  async function updateStatus(id: string, status: ReferralStatus) {
+    const action = status === "Accepted" ? "accept"
+      : status === "Completed" ? "complete"
+      : status === "Sent" ? "submit"
+      : "cancel";
+    try {
+      await post("/patients/referrals.php", {
+        action,
+        referral_id: Number(id),
+        reason: status === "Draft" ? "Cancelled from referral interface" : undefined,
+      });
+      const updated = referrals.map((r) => (r.id === id ? { ...r, status } : r));
+      setReferrals(updated);
+      toast.success(`Referral status updated to ${status}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to update referral status");
+    }
   }
 
   const todayStr = format(new Date(), "dd MMMM yyyy");

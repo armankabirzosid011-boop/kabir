@@ -42,6 +42,45 @@ export interface InvestigationCatalogueEntry {
 }
 
 export const investigationService = {
+  async getBillingByPatient(patientId: number): Promise<any[]> {
+    const result = await get<{ items: any[] }>('/investigations/billing-list.php', { patient_id: patientId });
+    return result.items ?? [];
+  },
+  async getBillingDetails(investigationId: number): Promise<any> {
+    return get<any>('/investigations/billing-details.php', { investigation_id: String(investigationId) });
+  },
+  async createInvoice(data: {
+    patientId: number;
+    investigationIds: number[];
+    discount?: number;
+    tax?: number;
+    idempotencyKey?: string;
+  }): Promise<any> {
+    return post<any>('/investigations/create-invoice.php', {
+      patient_id: data.patientId,
+      investigation_ids: data.investigationIds,
+      discount: data.discount ?? 0,
+      tax: data.tax ?? 0,
+      idempotency_key: data.idempotencyKey,
+    });
+  },
+  async collectPayment(data: {
+    invoiceId: number;
+    patientId: number;
+    amount: number;
+    paymentMethod: 'cash' | 'bank_transfer' | 'card' | 'bkash' | 'nagad' | 'other';
+    transactionReference?: string;
+    idempotencyKey?: string;
+  }): Promise<any> {
+    return post<any>('/investigations/collect.php', {
+      invoice_id: data.invoiceId,
+      patient_id: data.patientId,
+      amount: data.amount,
+      payment_method: data.paymentMethod,
+      transaction_reference: data.transactionReference,
+      idempotency_key: data.idempotencyKey,
+    });
+  },
   /** Get all investigations for a patient */
   async getByPatient(patientId: number): Promise<any[]> {
     const result = await get<{ items: any[] }>('/investigations/list.php', { patient_id: patientId });

@@ -124,6 +124,31 @@ try {
         }
     }
 
+    if (tableExistsForTimeline($db,'procedure_orders')) {
+        $canViewProcedures = hasPermission($user,'view_procedure_orders')
+            || hasPermission($user,'view_assigned_patients')
+            || hasPermission($user,'view_all_patients');
+        if ($canViewProcedures) {
+            $stmt = $db->prepare('
+                SELECT po.*
+                FROM procedure_orders po
+                WHERE po.patient_id=:patient_id
+                ORDER BY COALESCE(po.performed_at, po.planned_at, po.created_at) DESC
+            ');
+            $stmt->execute([':patient_id'=>$patientId]);
+            foreach ($stmt->fetchAll() as $row) {
+                $isPatient = ($user['session_type'] ?? '') === 'patient';
+                if ($isPatient && strtolower((string) ($row['clinical_status'] ?? '')) !== 'completed') continue;
+                $date = $row['performed_at'] ?? $row['planned_at'] ?? $row['created_at'];
+                $add('procedure',(string)$row['id'],$date,'Procedure: '.(string)$row['procedure_name_snapshot'],
+                    $isPatient
+                        ? (trim((string) ($row['follow_up_instructions'] ?? '')) ?: 'Procedure scheduled/recorded')
+                        : 'Procedure order '.(string)$row['procedure_name_snapshot'],
+                    (string)($row['clinical_status'] ?? 'requested'),'/PatientProfile?id='.$patientId);
+            }
+        }
+    }
+
     if (tableExistsForTimeline($db,'prescriptions') && hasPermission($user,'view_prescriptions')) {
         $stmt = $db->prepare('SELECT * FROM prescriptions WHERE patient_id=:patient_id ORDER BY prescription_date DESC');
         $stmt->execute([':patient_id'=>$patientId]);
@@ -162,8 +187,11 @@ try {
         $stmt = $db->prepare('SELECT * FROM patient_referrals WHERE patient_id=:patient_id ORDER BY referral_date DESC');
         $stmt->execute([':patient_id'=>$patientId]);
         foreach ($stmt->fetchAll() as $row) {
+            $isPatient = ($user['session_type'] ?? '') === 'patient';
+            if ($isPatient && ((int) ($row['patient_visible'] ?? 0) !== 1 || (string) $row['status'] === 'draft')) continue;
             $add('referral',(string)$row['id'],$row['referral_date'],'Referral',
-                trim((string)$row['referral_reason']), (string)$row['status'],'/PatientProfile?id='.$patientId);
+                $isPatient ? 'Referral released for patient review' : trim((string)$row['referral_reason']),
+                (string)$row['status'],'/PatientProfile?id='.$patientId);
         }
     }
 

@@ -92,6 +92,39 @@ try {
             KEY idx_investigation_versions_release (released_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
+    $db->exec("
+        CREATE TABLE IF NOT EXISTS investigation_financial_links (
+            investigation_id INT UNSIGNED NOT NULL,
+            invoice_id INT UNSIGNED NOT NULL,
+            invoice_item_id INT UNSIGNED NULL,
+            fee_snapshot DECIMAL(12,2) NOT NULL,
+            currency VARCHAR(8) NOT NULL DEFAULT 'BDT',
+            created_by INT UNSIGNED NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (investigation_id),
+            KEY idx_investigation_financial_invoice (invoice_id),
+            KEY idx_investigation_financial_item (invoice_item_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+    $db->exec("
+        CREATE TABLE IF NOT EXISTS investigation_rate_versions (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            catalogue_id INT UNSIGNED NOT NULL,
+            test_name VARCHAR(255) NOT NULL,
+            test_code VARCHAR(64) NULL,
+            price DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+            currency VARCHAR(8) NOT NULL DEFAULT 'BDT',
+            effective_start DATE NOT NULL,
+            effective_end DATE NULL,
+            is_active TINYINT(1) NOT NULL DEFAULT 1,
+            changed_by INT UNSIGNED NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_investigation_rate_catalogue (catalogue_id),
+            KEY idx_investigation_rate_effective (effective_start, effective_end),
+            KEY idx_investigation_rate_active (is_active)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
 
     $columns = [
         'test_id' => 'INT UNSIGNED NULL',
@@ -144,9 +177,45 @@ try {
     $db->exec("UPDATE investigations SET payment_status='unpaid' WHERE payment_status IS NULL");
     $db->exec("UPDATE investigations SET status='completed' WHERE status='complete'");
 
+    // Reconcile only reliably linked legacy records. Unknown preference
+    // transactions remain untouched and are reported for manual review.
+    $linkedRows = $db->exec("
+        INSERT IGNORE INTO investigation_financial_links
+            (investigation_id, invoice_id, invoice_item_id, fee_snapshot, currency, created_by)
+        SELECT i.id, i.invoice_id,
+               (SELECT ii.id FROM invoice_items ii
+                WHERE ii.invoice_id=i.invoice_id
+                  AND ii.source_module='investigation'
+                  AND ii.source_record_id=i.id
+                ORDER BY ii.id LIMIT 1),
+               COALESCE(i.price_snapshot,0), 'BDT', i.ordered_by
+        FROM investigations i
+        WHERE i.invoice_id IS NOT NULL
+    ");
+
+    $legacyPreferenceCount = 0;
+    $preferencesTable = $db->query("
+        SELECT COUNT(*) FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='user_preferences'
+    ")->fetchColumn();
+    if ((int) $preferencesTable > 0) {
+        $legacyPreferenceCount = (int) $db->query("
+            SELECT COUNT(*) FROM user_preferences
+            WHERE pref_key LIKE '%investigation%'
+               OR pref_key LIKE '%lab%'
+               OR pref_key LIKE '%investigation%receipt%'
+        ")->fetchColumn();
+    }
+
     $db->commit();
-    logAudit((int) $user['id'], null, 'migrate', 'investigations', null, null, ['migration' => 'investigation centralization']);
-    successResponse(['migrated' => true], 'Investigation centralization migration completed');
+    logAudit((int) $user['id'], null, 'migrate', 'investigations', null, null, [
+        'migration' => 'investigation centralization',
+        'legacy_preference_records_reviewed' => $legacyPreferenceCount,
+    ]);
+    successResponse([
+        'migrated' => true,
+        'legacy_preference_records_reviewed' => $legacyPreferenceCount,
+    ], 'Investigation centralization migration completed');
 } catch (Throwable $e) {
     if ($db->inTransaction()) $db->rollBack();
     error_log('Investigation migration failed: ' . $e->getMessage());

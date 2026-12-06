@@ -175,6 +175,22 @@ export default function ProcedurePayment() {
           order_id: selectedOrder,
           reason: "Cancelled from Procedure Payment",
         });
+      } else if (status === "approved") {
+        await post("/procedures/payment.php", {
+          action: "approve",
+          order_id: selectedOrder,
+        });
+      } else if (status === "scheduled") {
+        await post("/procedures/payment.php", {
+          action: "schedule",
+          order_id: selectedOrder,
+          planned_at: detail?.order?.planned_at ?? new Date().toISOString(),
+        });
+      } else if (status === "completed") {
+        await post("/procedures/payment.php", {
+          action: "complete",
+          order_id: selectedOrder,
+        });
       } else {
         await post("/procedures/payment.php", {
           action: "update_clinical_status",
@@ -315,7 +331,7 @@ export default function ProcedurePayment() {
                 <div><Label className="text-muted-foreground">Outstanding</Label><p className="font-bold text-orange-700">৳ {Number(detail.outstanding).toLocaleString("en-BD")}</p></div>
               </div>
               <div className="flex flex-wrap gap-2">
-                {["scheduled", "in_progress", "completed", "not_performed", "cancelled"].map((status) => (
+                {["approved", "scheduled", "in_progress", "completed", "not_performed", "cancelled"].map((status) => (
                   <Button key={status} size="sm" variant="outline" disabled={submitting} onClick={() => updateClinicalStatus(status)}>{status.replace("_", " ")}</Button>
                 ))}
               </div>

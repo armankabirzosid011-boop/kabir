@@ -79,6 +79,40 @@ CREATE TABLE IF NOT EXISTS investigation_result_versions (
     KEY idx_investigation_versions_release (released_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Additive investigation billing link. The invoice and payment remain in the
+-- central financial tables; this table only connects an investigation order
+-- to the central invoice and preserves the billed rate snapshot.
+CREATE TABLE IF NOT EXISTS investigation_financial_links (
+    investigation_id INT UNSIGNED NOT NULL,
+    invoice_id INT UNSIGNED NOT NULL,
+    invoice_item_id INT UNSIGNED NULL,
+    fee_snapshot DECIMAL(12,2) NOT NULL,
+    currency VARCHAR(8) NOT NULL DEFAULT 'BDT',
+    created_by INT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (investigation_id),
+    KEY idx_investigation_financial_invoice (invoice_id),
+    KEY idx_investigation_financial_item (invoice_item_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS investigation_rate_versions (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    catalogue_id INT UNSIGNED NOT NULL,
+    test_name VARCHAR(255) NOT NULL,
+    test_code VARCHAR(64) NULL,
+    price DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    currency VARCHAR(8) NOT NULL DEFAULT 'BDT',
+    effective_start DATE NOT NULL,
+    effective_end DATE NULL,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    changed_by INT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_investigation_rate_catalogue (catalogue_id),
+    KEY idx_investigation_rate_effective (effective_start, effective_end),
+    KEY idx_investigation_rate_active (is_active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 DROP PROCEDURE IF EXISTS add_investigation_column_if_missing;
 DELIMITER //
 CREATE PROCEDURE add_investigation_column_if_missing(
@@ -160,3 +194,16 @@ CALL add_investigation_result_column_if_missing('released_by', 'INT UNSIGNED NUL
 CALL add_investigation_result_column_if_missing('attachment_url', 'VARCHAR(500) NULL');
 CALL add_investigation_result_column_if_missing('attachment_name', 'VARCHAR(255) NULL');
 DROP PROCEDURE IF EXISTS add_investigation_result_column_if_missing;
+
+-- Reconcile existing invoice IDs only where an investigation was already linked.
+INSERT IGNORE INTO investigation_financial_links
+    (investigation_id, invoice_id, invoice_item_id, fee_snapshot, currency, created_by)
+SELECT i.id, i.invoice_id,
+       (SELECT ii.id FROM invoice_items ii
+        WHERE ii.invoice_id=i.invoice_id
+          AND ii.source_module='investigation'
+          AND ii.source_record_id=i.id
+        ORDER BY ii.id LIMIT 1),
+       COALESCE(i.price_snapshot,0), 'BDT', i.ordered_by
+FROM investigations i
+WHERE i.invoice_id IS NOT NULL;

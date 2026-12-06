@@ -45,14 +45,8 @@ import { investigationService } from "../services/investigations";
 
 // ── Storage helpers ──────────────────────────────────────────────────────────
 
-const RATES_KEY = "investigation_rates";
-
 export function loadInvestigationRates(): InvestigationRate[] {
-  try {
-    return JSON.parse(storage.getItem(RATES_KEY) || "[]");
-  } catch {
-    return [];
-  }
+  return [];
 }
 
 // ── Props ────────────────────────────────────────────────────────────────────
@@ -681,7 +675,7 @@ function NewPaymentView({
     setInvoiceStep("invoice");
   }
 
-  function handleMarkPaid() {
+  async function handleMarkPaid() {
     if (!paymentMethod) {
       toast.error("Please select a payment method");
       return;
@@ -691,52 +685,74 @@ function NewPaymentView({
       return { name: r.name, qty, unitRate: r.rate, amount: r.rate * qty };
     });
 
-    const paid = !isPartial;
     const paidAmount = isPartial ? amountPaid : finalAmount;
-    const dueAmount = isPartial ? finalAmount - amountPaid : 0;
+    if (paidAmount <= 0) {
+      toast.error("Payment amount must be greater than zero");
+      return;
+    }
 
-    const receipt: MoneyReceiptData = {
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2),
-      receiptNumber: generateTypedReceiptNumber("INV"),
-      type: "investigation",
-      patientName,
-      registerNumber,
-      phone,
-      doctorName,
-      patientAge,
-      patientSex,
-      service: investigations.map((i) => i.name).join(", "),
-      amount: finalAmount,
-      finalAmount,
-      discountRate: effectiveDiscount,
-      paid,
-      amountPaid: paidAmount,
-      dueAmount,
-      invoiceState: isPartial ? "partial" : "paid",
-      paymentMethod,
-      date: new Date().toISOString(),
-      investigationDate: new Date().toISOString().slice(0, 10),
-      investigations,
-      patientId,
-    };
-
-    saveReceiptToStore(receipt);
-    Promise.all(checkedRates.map((item) =>
-      investigationService.create({
+    const idempotencyKey = `${patientId}:investigation:${crypto.randomUUID?.() ?? Date.now()}`;
+    try {
+      const orders = await Promise.all(checkedRates.map((item) =>
+        investigationService.create({
+          patientId: Number(patientId),
+          testId: Number(item.id),
+          testName: item.name,
+          orderedBy: doctorName,
+          sourceType: "walk_in",
+          priority: "routine",
+          priceSnapshot: item.rate,
+          idempotencyKey: `${idempotencyKey}:${item.id}`,
+        }),
+      ));
+      const orderIds = orders.map((order: any) => Number(order.id)).filter((id) => Number.isFinite(id) && id > 0);
+      const invoice = await investigationService.createInvoice({
         patientId: Number(patientId),
-        testId: Number(item.id),
-        testName: item.name,
-        orderedBy: doctorName,
-        sourceType: "opd",
-        priority: "routine",
-        priceSnapshot: item.rate,
-        idempotencyKey: `${patientId}:${item.id}:${receipt.receiptNumber}`,
-      }),
-    ))
-      .then(() => toast.success("Central investigation orders created"))
-      .catch((error) => toast.error(error instanceof Error ? error.message : "Unable to create investigation orders"));
-    toast.success(`Receipt ${receipt.receiptNumber} generated`);
-    onReceiptGenerated(receipt);
+        investigationIds: orderIds,
+        discount: Math.max(0, subtotal - finalAmount),
+        idempotencyKey,
+      });
+      const collection = await investigationService.collectPayment({
+        invoiceId: Number(invoice.id),
+        patientId: Number(patientId),
+        amount: paidAmount,
+        paymentMethod: paymentMethod === "bkash" ? "bkash"
+          : paymentMethod === "nagad" ? "nagad"
+          : paymentMethod === "card" ? "card"
+          : "cash",
+        idempotencyKey: `${idempotencyKey}:payment`,
+      });
+      const dueAmount = Math.max(0, Number(collection.outstanding ?? 0));
+      const receipt: MoneyReceiptData = {
+        id: String(collection.id),
+        receiptNumber: String(collection.receipt_number),
+        type: "investigation",
+        patientName,
+        registerNumber,
+        phone,
+        doctorName,
+        patientAge,
+        patientSex,
+        service: investigations.map((i) => i.name).join(", "),
+        amount: Number(invoice.total ?? finalAmount),
+        finalAmount: Number(invoice.total ?? finalAmount),
+        discountRate: effectiveDiscount,
+        paid: dueAmount <= 0.001,
+        amountPaid: paidAmount,
+        dueAmount,
+        invoiceState: dueAmount <= 0.001 ? "paid" : "partial",
+        paymentMethod,
+        date: new Date().toISOString(),
+        investigationDate: new Date().toISOString().slice(0, 10),
+        investigations,
+        patientId,
+      };
+      setInvoiceStep("paid");
+      onReceiptGenerated(receipt);
+      toast.success(`Central invoice & receipt generated — ${collection.receipt_number}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to generate central investigation invoice");
+    }
   }
 
   if (rates.length === 0) {
@@ -1031,12 +1047,29 @@ function NewPaymentView({
 function PaymentHistoryView({ patientId }: { patientId: string }) {
   const [search, setSearch] = useState("");
   const [viewing, setViewing] = useState<MoneyReceiptData | null>(null);
+  const [records, setRecords] = useState<any[]>([]);
+  useEffect(() => {
+    investigationService.getBillingByPatient(Number(patientId))
+      .then(setRecords)
+      .catch(() => setRecords([]));
+  }, [patientId]);
 
-  const receipts = loadReceipts().filter(
-    (r) =>
-      r.type === "investigation" &&
-      (r.patientId === patientId || r.registerNumber),
-  );
+  const receipts = records.map((record: any) => ({
+    id: String(record.invoice_id ?? record.id),
+    receiptNumber: record.receipts?.[0]?.receipt_number ?? record.invoice_number ?? `INV-${record.id}`,
+    type: "investigation",
+    patientId,
+    patientName: record.patient_name ?? "",
+    registerNumber: record.register_number ?? "",
+    service: record.test_name,
+    amount: Number(record.invoice_total ?? record.charge_amount ?? 0),
+    finalAmount: Number(record.invoice_total ?? record.charge_amount ?? 0),
+    amountPaid: Number(record.amount_paid ?? 0),
+    dueAmount: Number(record.outstanding ?? 0),
+    paid: record.payment_status === "paid",
+    invoiceState: record.payment_status === "paid" ? "paid" : record.payment_status === "partially_paid" ? "partial" : "issued",
+    date: record.ordered_at ?? record.created_at ?? new Date().toISOString(),
+  })) as MoneyReceiptData[];
 
   const filtered = receipts.filter((r) => {
     if (!search) return true;

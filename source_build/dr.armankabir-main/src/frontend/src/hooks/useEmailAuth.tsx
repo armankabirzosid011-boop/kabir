@@ -19,6 +19,7 @@ import { authService } from "../services/auth";
 import type { DoctorAccount, PatientAccount } from "../services/auth";
 import { settingsService } from "../services/settings";
 import type { StaffRole } from "../types";
+import { queryClient } from "../lib/queryClient";
 
 export interface AuditLogEntry {
   id: string;
@@ -102,6 +103,34 @@ interface EmailAuthContextValue {
 }
 
 const EmailAuthContext = createContext<EmailAuthContextValue | null>(null);
+
+function clearSensitiveClientState(): void {
+  queryClient.clear();
+
+  const sensitivePrefixes = [
+    "soapNotes_", "vitals_", "alerts_", "investigations_", "prescriptions_",
+    "medicare_appointments", "medicare_complaints_", "medicare_advice_entries_",
+    "medicare_drug_reminders", "patient_register_", "staff_shifts",
+    "procedureLogs_", "procedureLogs_", "referrals_", "money_receipts",
+  ];
+  try {
+    for (let i = window.localStorage.length - 1; i >= 0; i--) {
+      const key = window.localStorage.key(i);
+      if (key && sensitivePrefixes.some((prefix) => key.startsWith(prefix))) {
+        window.localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // Storage may be unavailable; React Query and server sessions are still cleared.
+  }
+  if ("caches" in window) {
+    void window.caches?.keys().then((keys) => {
+      keys.forEach((key) => {
+        if (key.startsWith("arman-")) void window.caches.delete(key);
+      });
+    }).catch(() => undefined);
+  }
+}
 
 export function EmailAuthProvider({ children }: { children: React.ReactNode }) {
   const [currentDoctor, setCurrentDoctor] = useState<DoctorAccount | null>(null);
@@ -193,9 +222,11 @@ export function EmailAuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await authService.signOut();
     } finally {
+      clearSensitiveClientState();
       setCurrentDoctor(null);
       setCurrentPatient(null);
       setAuthError(null);
+      history.replaceState(null, "", "/");
     }
   }, []);
 
@@ -287,9 +318,11 @@ export function EmailAuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await authService.signOut();
     } finally {
+      clearSensitiveClientState();
       setCurrentDoctor(null);
       setCurrentPatient(null);
       setAuthError(null);
+      history.replaceState(null, "", "/");
     }
   }, []);
 

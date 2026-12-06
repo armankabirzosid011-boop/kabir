@@ -63,3 +63,6 @@ export type { AuditLogEntry } from './audit';
 export { vitalService } from './vitals';
 
 export { admissionService } from './admissions';
+
+export { patientDashboardService } from './patientDashboardService';
+export type { PatientDashboardSummary } from './patientDashboardService';
