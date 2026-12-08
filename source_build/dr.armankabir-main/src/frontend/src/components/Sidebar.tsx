@@ -53,6 +53,7 @@ type AppRoute =
 	| "/Dashboard"
 	| "/Patients"
 	| "/Appointments"
+	| "/Staff/Appointments"
 	| "/WardRound"
 	| "/BedManagement"
 	| "/PatientProfile"

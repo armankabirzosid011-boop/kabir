@@ -255,10 +255,11 @@ export interface Patient {
 }
 export interface Visit {
   id: number;
+  responsibleDoctorId?: number | null;
+  createdByUserId?: number | null;
   patientId: number;
   patientName?: string;
   patientPhone?: string;
-  doctorName?: string;
   visitDate: string;
   chiefComplaint: string;
   historyOfPresentIllness?: string;
@@ -278,6 +279,9 @@ export interface Visit {
 }
 export interface Prescription {
   id: number;
+  prescribingDoctorId?: number | null;
+  signingDoctorId?: number | null;
+  createdByUserId?: number | null;
   patientId: number;
   visitId?: number;
   appointmentId?: number;
@@ -301,6 +305,7 @@ export interface Prescription {
 // Appointment type (MySQL schema mapping)
 export interface Appointment {
   id: number;
+  doctorProfileId: number | null;
   patientId: number | null;
   patientName: string | null;
   patientPhone: string | null;

@@ -6,6 +6,7 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../doctor_identity.php';
 handleCors();
 requireMethod('GET');
 $user = requireAuth();
@@ -54,7 +55,18 @@ try {
     $stmt->bindValue(':limit', $pagination['limit'], PDO::PARAM_INT);
     $stmt->bindValue(':offset', $pagination['offset'], PDO::PARAM_INT);
     $stmt->execute();
-    paginatedResponse($stmt->fetchAll(), $total, $pagination['page'], $pagination['limit']);
+    $admissions = $stmt->fetchAll();
+    foreach ($admissions as &$admission) {
+        $responsible = canonicalDoctorFields(
+            $db,
+            null,
+            $admission['responsible_doctor_profile_id'] ?? null
+        );
+        $admission['responsible_doctor_id'] = $responsible['doctor_id'];
+        $admission['created_by_user_id'] = isset($admission['created_by']) ? (int) $admission['created_by'] : null;
+    }
+    unset($admission);
+    paginatedResponse($admissions, $total, $pagination['page'], $pagination['limit']);
 } catch (\Exception $e) {
     error_log('List admissions error: ' . $e->getMessage());
     errorResponse('Failed to fetch admissions', 500);

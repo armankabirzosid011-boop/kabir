@@ -316,7 +316,7 @@ export default function StaffDashboard() {
               variant="ghost"
               size="sm"
               className="text-xs gap-1"
-              onClick={() => navigate({ to: "/Appointments" })}
+              onClick={() => navigate({ to: "/Staff/Appointments" })}
             >
               All
             </Button>

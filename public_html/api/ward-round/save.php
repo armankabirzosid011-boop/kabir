@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/../doctor_identity.php';
 
 handleCors();
 requireMethod('POST');
@@ -38,6 +39,18 @@ foreach ($fields as $field) {
 try {
     $db = Database::getInstance();
     $db->beginTransaction();
+
+    $responsibleProfile = null;
+    $responsibleProfileId = (int) (
+        $input['responsible_doctor_profile_id']
+        ?? $input['responsibleDoctorProfileId']
+        ?? 0
+    );
+    if ($responsibleProfileId > 0) {
+        $responsibleProfile = requireDoctorAction($db, $user, [
+            'doctor_profile_id' => $responsibleProfileId,
+        ]);
+    }
 
     $admission = $db->prepare('SELECT patient_id, status FROM admissions WHERE id=:id FOR UPDATE');
     $admission->execute([':id' => $admissionId]);
@@ -139,6 +152,16 @@ try {
             ':created_by' => (int) $user['id'],
             ':updated_by' => (int) $user['id'],
         ]);
+        $roundId = (int) $db->lastInsertId();
+        if ($responsibleProfile
+            && doctorIdentityTableColumnExists($db, 'ward_rounds', 'responsible_doctor_profile_id')) {
+            $db->prepare(
+                'UPDATE ward_rounds SET responsible_doctor_profile_id=:doctor_profile_id WHERE id=:id'
+            )->execute([
+                ':doctor_profile_id' => (int) $responsibleProfile['id'],
+                ':id' => $roundId,
+            ]);
+        }
         $roundId = (int) $db->lastInsertId();
         logAudit((int) $user['id'], $patientId, $requestedStatus === 'finalized' ? 'finalize' : 'create', 'ward_round', $roundId, null, $values);
     }

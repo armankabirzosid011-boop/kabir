@@ -8,6 +8,7 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../doctor_identity.php';
 
 handleCors();
 requireMethod('POST');
@@ -93,6 +94,37 @@ try {
     
     $updates = [];
     $params = [':id' => $id];
+
+    if (!$isPatient
+        && (isset($input['doctor_profile_id']) || isset($input['doctorId']) || isset($input['doctor_id']))) {
+        $requestedCanonicalId = $input['doctor_profile_id'] ?? $input['doctorId'] ?? null;
+        if ($requestedCanonicalId !== null) {
+        $profile = requireDoctorAction(
+            $db,
+            $user,
+            [
+                'doctor_profile_id' => $requestedCanonicalId,
+            ]
+        );
+        $legacyUserId = resolveLegacyUserIdForDoctorProfile($db, (int) $profile['id']);
+        if ($legacyUserId !== null) {
+            $input['doctor_id'] = $legacyUserId;
+        }
+        if (doctorIdentityTableColumnExists($db, 'appointments', 'doctor_profile_id')) {
+            $updates[] = 'doctor_profile_id=:doctor_profile_id';
+            $params[':doctor_profile_id'] = (int) $profile['id'];
+        }
+        } elseif (isset($input['doctor_id']) && (int) $input['doctor_id'] > 0) {
+            $profile = resolveDoctorProfileForUser($db, (int) $input['doctor_id']);
+            if (!$profile && doctorIdentityProfileColumnExists($db)) {
+                errorResponse('The selected doctor account is not linked to a unique active doctor profile.', 422);
+            }
+            if ($profile && doctorIdentityTableColumnExists($db, 'appointments', 'doctor_profile_id')) {
+                $updates[] = 'doctor_profile_id=:doctor_profile_id';
+                $params[':doctor_profile_id'] = (int) $profile['id'];
+            }
+        }
+    }
     
     // Validate status if provided
     if (isset($input['status'])) {

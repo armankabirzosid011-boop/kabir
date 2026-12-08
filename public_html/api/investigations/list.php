@@ -8,6 +8,7 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../doctor_identity.php';
 
 handleCors();
 requireMethod('GET');
@@ -57,6 +58,16 @@ try {
     
     foreach ($investigations as &$inv) {
         $inv['results'] = json_decode($inv['results'] ?? '[]', true) ?: [];
+        $ordering = canonicalDoctorFields(
+            $db,
+            $inv['ordered_by'] ?? null,
+            $inv['ordering_doctor_profile_id'] ?? null
+        );
+        $inv['ordering_doctor_id'] = $ordering['doctor_id'];
+        $inv['ordered_by_user_id'] = isset($inv['ordered_by']) ? (int) $inv['ordered_by'] : null;
+        $inv['result_entered_by_user_id'] = isset($inv['result_entered_by']) ? (int) $inv['result_entered_by'] : null;
+        $inv['verified_by_user_id'] = isset($inv['verified_by']) ? (int) $inv['verified_by'] : null;
+        $inv['released_by_user_id'] = isset($inv['released_by']) ? (int) $inv['released_by'] : null;
     }
     
     successResponse($investigations);

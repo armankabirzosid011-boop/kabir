@@ -6,6 +6,7 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../doctor_identity.php';
 handleCors();
 requireMethod('POST');
 $user = requireAuth();
@@ -45,12 +46,32 @@ try {
         }
         $bedNumber = (string) $bed['bed_number'];
     }
-    $admittingDoctor = (int) ($input['admittingDoctor'] ?? $input['admitting_doctor'] ?? 0);
+    $admittingDoctorInput = $input['admittingDoctorProfileId']
+        ?? $input['doctor_profile_id']
+        ?? $input['admittingDoctor']
+        ?? $input['admitting_doctor']
+        ?? 0;
+    $admittingDoctor = (int) $admittingDoctorInput;
+    $canonicalAdmittingDoctorId = null;
+    if (isset($input['admittingDoctorProfileId']) || isset($input['doctor_profile_id'])) {
+        $profile = requireDoctorAction($db, $user, [
+            'doctor_profile_id' => $admittingDoctorInput,
+        ]);
+        $canonicalAdmittingDoctorId = (int) $profile['id'];
+        $admittingDoctor = resolveLegacyUserIdForDoctorProfile($db, $canonicalAdmittingDoctorId) ?? 0;
+    }
     if ($admittingDoctor > 0) {
         $doctorStmt = $db->prepare("SELECT id FROM users WHERE id=:id AND is_active=1");
         $doctorStmt->execute([':id' => $admittingDoctor]);
         if (!$doctorStmt->fetch()) {
             throw new InvalidArgumentException('The selected consultant is not active.');
+        }
+        if (!isset($input['admittingDoctorProfileId']) && !isset($input['doctor_profile_id'])
+            && doctorIdentityProfileColumnExists($db)
+            && !resolveDoctorProfileForUser($db, $admittingDoctor)) {
+            throw new InvalidArgumentException(
+                'The selected consultant is not linked to a unique active doctor profile.'
+            );
         }
     }
     $stmt = $db->prepare('INSERT INTO admissions (patient_id, admission_date, ward, bed_number, department, admitting_doctor, diagnosis_at_admission, status, created_by) VALUES (:patient_id, :admission_date, :ward, :bed_number, :department, :admitting_doctor, :diagnosis, :status, :created_by)');
@@ -66,6 +87,24 @@ try {
         ':created_by' => $user['id'],
     ]);
     $admissionId = (int)$db->lastInsertId();
+    $responsibleProfile = null;
+    if ($admittingDoctor > 0) {
+        $responsibleProfile = resolveDoctorProfileForUser($db, $admittingDoctor);
+    } else {
+        $responsibleProfile = null;
+    }
+    if ($canonicalAdmittingDoctorId !== null) {
+        $responsibleProfile = resolveDoctorProfile($db, $canonicalAdmittingDoctorId);
+    }
+    if ($responsibleProfile
+        && doctorIdentityTableColumnExists($db, 'admissions', 'responsible_doctor_profile_id')) {
+        $db->prepare(
+            'UPDATE admissions SET responsible_doctor_profile_id=:doctor_profile_id WHERE id=:id'
+        )->execute([
+            ':doctor_profile_id' => (int) $responsibleProfile['id'],
+            ':id' => $admissionId,
+        ]);
+    }
     if ($bedId > 0) {
         $db->prepare("
             UPDATE beds

@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../doctor_identity.php';
 handleCors();
 requireMethod('GET');
 $user = requireAuth();
@@ -20,6 +21,19 @@ try {
     $stmt->execute([':id' => $id]);
     $prescription = $stmt->fetch();
     if (!$prescription) errorResponse('Prescription not found', 404);
+    $prescribing = canonicalDoctorFields(
+        $db,
+        $prescription['prescribed_by'] ?? null,
+        $prescription['prescribing_doctor_profile_id'] ?? null
+    );
+    $signing = canonicalDoctorFields(
+        $db,
+        $prescription['signed_by'] ?? null,
+        $prescription['signing_doctor_profile_id'] ?? null
+    );
+    $prescription['prescribing_doctor_id'] = $prescribing['doctor_id'];
+    $prescription['signing_doctor_id'] = $signing['doctor_id'];
+    $prescription['created_by_user_id'] = isset($prescription['created_by']) ? (int) $prescription['created_by'] : null;
     requirePatientReadScope($user, (int) $prescription['patient_id'], 'view_prescriptions');
     if (($user['session_type'] ?? '') === 'patient'
         && !in_array((string)($prescription['status'] ?? ''), ['issued','cancelled','superseded'], true)) {

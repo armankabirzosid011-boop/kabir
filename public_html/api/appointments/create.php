@@ -8,6 +8,8 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../doctor_identity.php';
+require_once __DIR__ . '/../appointment_central_service.php';
 
 handleCors();
 requireMethod('POST');
@@ -48,10 +50,43 @@ if (!in_array($appointmentStatus, $allowedStatuses)) {
     errorResponse('Invalid appointment status. Allowed: ' . implode(', ', $allowedStatuses), 400);
 }
 
+
 try {
     $db = Database::getInstance();
+
+    $resolvedDoctorProfileId = (int) (
+        $input['doctor_profile_id'] ?? $input['doctorProfileId'] ?? 0
+    );
+    if ($resolvedDoctorProfileId < 1 && !empty($input['doctor_id'])) {
+        $legacyProfile = resolveDoctorProfileForUser($db, (int) $input['doctor_id']);
+        $resolvedDoctorProfileId = $legacyProfile ? (int) $legacyProfile['id'] : 0;
+    }
+    if ($resolvedDoctorProfileId < 1 && ($user['session_type'] ?? '') === 'user') {
+        $actorProfile = resolveDoctorProfileForUser($db, (int) $user['id']);
+        $resolvedDoctorProfileId = $actorProfile ? (int) $actorProfile['id'] : 0;
+    }
+    if ($resolvedDoctorProfileId < 1) {
+        errorResponse('A canonical doctor profile is required for this appointment.', 422);
+    }
+
+    $central = createCentralAppointment($db, $user, [
+        'booking_type' => 'chamber',
+        'doctor_profile_id' => $resolvedDoctorProfileId,
+        'patient_id' => $input['patient_id'] ?? null,
+        'patient_name' => $input['patient_name'] ?? null,
+        'patient_phone' => $input['patient_phone'] ?? null,
+        'appointment_date' => $input['appointment_date'],
+        'appointment_time' => $input['appointment_time'] ?? '',
+        'reason' => $input['chief_complaint'] ?? '',
+        'chamber' => $input['chamber'] ?? $input['chamber_name'] ?? '',
+        'booking_source' => $input['booking_source'] ?? (($isPatient) ? 'patient_portal' : 'reception_portal'),
+        'status' => $appointmentStatus,
+        'idempotency_key' => $input['idempotency_key'] ?? $input['idempotencyKey'] ?? '',
+    ]);
+    successResponse($central, 'Appointment created successfully');
+
     $db->beginTransaction();
-    
+
     $month = date('Ym');
     $sequence = $db->prepare(
         'INSERT INTO appointment_number_sequences (sequence_month, last_number) '
@@ -66,6 +101,28 @@ try {
     // Generate serial number for the day
     $date = $input['appointment_date'];
     $doctorId = isset($input['doctor_id']) ? (int)$input['doctor_id'] : null;
+    $canonicalDoctorId = null;
+    if (isset($input['doctor_profile_id']) || isset($input['doctorId'])) {
+        $profile = requireDoctorAction(
+            $db,
+            $user,
+            [
+                'doctor_profile_id' => $input['doctor_profile_id'] ?? $input['doctorId'] ?? $input['doctor_id'],
+            ]
+        );
+        $canonicalDoctorId = (int) $profile['id'];
+        $linkedLegacyUserId = resolveLegacyUserIdForDoctorProfile($db, $canonicalDoctorId);
+        if ($linkedLegacyUserId !== null) {
+            $doctorId = $linkedLegacyUserId;
+        }
+    } elseif (isset($input['doctor_id']) && (int) $input['doctor_id'] > 0) {
+        $legacyUserProfile = resolveDoctorProfileForUser($db, (int) $input['doctor_id']);
+        if ($legacyUserProfile) {
+            $canonicalDoctorId = (int) $legacyUserProfile['id'];
+        } elseif (doctorIdentityProfileColumnExists($db)) {
+            errorResponse('The selected doctor account is not linked to a unique active doctor profile.', 422);
+        }
+    }
 
     if ($doctorId && $input['appointment_time'] ?? null) {
         $time = (string) $input['appointment_time'];
@@ -125,6 +182,15 @@ try {
     ]);
     
     $appointmentId = (int)$db->lastInsertId();
+    if ($canonicalDoctorId !== null
+        && doctorIdentityTableColumnExists($db, 'appointments', 'doctor_profile_id')) {
+        $db->prepare(
+            'UPDATE appointments SET doctor_profile_id=:doctor_profile_id WHERE id=:id'
+        )->execute([
+            ':doctor_profile_id' => $canonicalDoctorId,
+            ':id' => $appointmentId,
+        ]);
+    }
 
     $history = $db->prepare(
         'INSERT INTO appointment_status_history (appointment_id, old_status, new_status, changed_by, change_reason) '

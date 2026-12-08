@@ -18,6 +18,7 @@ const appointmentMapping: Mapping<Appointment> = {
   patientName: 'patient_name',
   patientPhone: 'patient_phone',
   doctorId: 'doctor_id',
+  doctorProfileId: 'doctor_profile_id',
   doctorName: 'doctor_name',
   appointmentDate: 'appointment_date',
   appointmentTime: 'appointment_time',
@@ -36,6 +37,7 @@ const appointmentTransforms = {
   id: (v: any) => toNumber(v),
   patientId: (v: any) => toNumber(v),
   doctorId: (v: any) => toNumber(v),
+  doctorProfileId: (v: any) => toNumber(v),
   serialNumber: (v: any) => toNumber(v),
   createdBy: (v: any) => toNumber(v),
   isPublicRequest: (v: any) => toBoolean(v),
@@ -80,6 +82,7 @@ export interface PublicAppointmentRequest {
 
 export interface CreatePublicAppointmentRequest {
   bookingType: 'chamber' | 'admitted';
+  doctorProfileId?: number;
   patientName: string;
   patientPhone: string;
   doctor: string;
@@ -133,6 +136,7 @@ export const appointmentService = {
   async submitPublicRequest(data: CreatePublicAppointmentRequest): Promise<{ id: number }> {
     return post<{ id: number }>('/appointments/public_create.php', {
       booking_type: data.bookingType,
+      doctor_profile_id: data.doctorProfileId,
       patient_name: data.patientName,
       patient_phone: data.patientPhone,
       doctor: data.doctor,

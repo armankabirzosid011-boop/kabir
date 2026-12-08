@@ -13,7 +13,7 @@ const NAVIGATION_ICON_WHITELIST = [
 ];
 
 const NAVIGATION_APPROVED_ROUTES = [
-    '/Dashboard', '/Patients', '/Appointments', '/WardRound', '/BedManagement',
+    '/Dashboard', '/Patients', '/Appointments', '/Staff/Appointments', '/WardRound', '/BedManagement',
     '/PatientProfile', '/Visit', '/EmergencyPrescription', '/InvestigationPayment',
     '/OutstandingBalances', '/AppointmentPayment', '/ProcedurePayment',
     '/OtherPayment', '/TotalIncome', '/Staff', '/AuditLog',

@@ -9,6 +9,7 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../doctor_identity.php';
 
 handleCors();
 requireMethod('POST');
@@ -32,6 +33,18 @@ if (!in_array($visitType, $allowedVisitTypes)) {
 
 try {
     $db = Database::getInstance();
+
+    $responsibleProfile = null;
+    $responsibleProfileId = (int) (
+        $input['responsible_doctor_profile_id']
+        ?? $input['responsibleDoctorProfileId']
+        ?? 0
+    );
+    if ($responsibleProfileId > 0) {
+        $responsibleProfile = requireDoctorAction($db, $user, [
+            'doctor_profile_id' => $responsibleProfileId,
+        ]);
+    }
     
     $stmt = $db->prepare('
         INSERT INTO visits (patient_id, visit_type, visit_date, chief_complaint, vital_signs, history_of_present_illness, physical_examination, diagnosis, notes, clinical_context, created_by)
@@ -58,6 +71,15 @@ try {
     ]);
     
     $visitId = (int)$db->lastInsertId();
+    if ($responsibleProfile
+        && doctorIdentityTableColumnExists($db, 'visits', 'responsible_doctor_profile_id')) {
+        $db->prepare(
+            'UPDATE visits SET responsible_doctor_profile_id=:doctor_profile_id WHERE id=:id'
+        )->execute([
+            ':doctor_profile_id' => (int) $responsibleProfile['id'],
+            ':id' => $visitId,
+        ]);
+    }
     
     // Fetch created visit
     $fetchStmt = $db->prepare('SELECT v.*, u.full_name as doctor_name FROM visits v LEFT JOIN users u ON v.created_by = u.id WHERE v.id = :id');

@@ -24,11 +24,15 @@ const visitMapping: Mapping<Visit> = {
   notes: 'notes',
   visitType: 'visit_type',
   createdAt: 'created_at',
+  responsibleDoctorId: 'responsible_doctor_id',
+  createdByUserId: 'created_by_user_id',
 };
 
 const visitTransforms = {
   id: (v: any) => toNumber(v) ?? 0,
   patientId: (v: any) => toNumber(v) ?? 0,
+  responsibleDoctorId: (v: any) => toNumber(v),
+  createdByUserId: (v: any) => toNumber(v),
   vitalSigns: (v: any) => (v && typeof v === 'object' ? v : null),
 };
 

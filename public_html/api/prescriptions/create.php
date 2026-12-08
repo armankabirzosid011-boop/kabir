@@ -10,6 +10,7 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../doctor_identity.php';
 
 handleCors();
 requireMethod('POST');
@@ -87,6 +88,20 @@ try {
     if (!in_array($sourceType, ['opd', 'emergency', 'ward', 'follow_up'], true)) {
         $sourceType = 'opd';
     }
+
+    $prescribingProfile = null;
+    $prescribingProfileId = (int) (
+        $input['prescribing_doctor_profile_id']
+        ?? $input['prescribingDoctorProfileId']
+        ?? 0
+    );
+    if ($prescribingProfileId > 0) {
+        $prescribingProfile = requireDoctorAction($db, $user, [
+            'doctor_profile_id' => $prescribingProfileId,
+        ]);
+    } else {
+        $prescribingProfile = resolveDoctorProfileForUser($db, (int) $user['id']);
+    }
     
     // Create prescription
     $stmt = $db->prepare('
@@ -141,6 +156,15 @@ try {
     ]);
     
     $prescriptionId = (int)$db->lastInsertId();
+    if ($prescribingProfile
+        && doctorIdentityTableColumnExists($db, 'prescriptions', 'prescribing_doctor_profile_id')) {
+        $db->prepare(
+            'UPDATE prescriptions SET prescribing_doctor_profile_id=:doctor_profile_id WHERE id=:id'
+        )->execute([
+            ':doctor_profile_id' => (int) $prescribingProfile['id'],
+            ':id' => $prescriptionId,
+        ]);
+    }
     $referenceNumber = 'RX-' . str_pad((string) $prescriptionId, 8, '0', STR_PAD_LEFT);
     $db->prepare('UPDATE prescriptions SET reference_number=:reference_number WHERE id=:id')
         ->execute([':reference_number' => $referenceNumber, ':id' => $prescriptionId]);

@@ -8,6 +8,7 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../doctor_identity.php';
 
 handleCors();
 requireMethod('GET');
@@ -112,6 +113,19 @@ try {
     
     foreach ($prescriptions as &$rx) {
         $rx['medications'] = json_decode($rx['medications'] ?? '[]', true) ?: [];
+        $prescribing = canonicalDoctorFields(
+            $db,
+            $rx['prescribed_by'] ?? null,
+            $rx['prescribing_doctor_profile_id'] ?? null
+        );
+        $signing = canonicalDoctorFields(
+            $db,
+            $rx['signed_by'] ?? null,
+            $rx['signing_doctor_profile_id'] ?? null
+        );
+        $rx['prescribing_doctor_id'] = $prescribing['doctor_id'];
+        $rx['signing_doctor_id'] = $signing['doctor_id'];
+        $rx['created_by_user_id'] = isset($rx['created_by']) ? (int) $rx['created_by'] : null;
     }
     
     paginatedResponse($prescriptions,$total,$pagination['page'],$pagination['limit']);

@@ -11,6 +11,15 @@ import type { StaffRole } from '../types';
 
 export interface DoctorAccount {
   id: number;
+  doctor_id?: number|null;
+  doctor_profile?: {
+    doctor_id: number;
+    slug: string;
+    display_name: string;
+    professional_title?: string;
+    profile_status?: string;
+    homepage_visible?: boolean;
+  }|null;
   email: string;
   full_name: string;
   name: string;
@@ -55,8 +64,11 @@ function normalizeContentAdmin(admin: AdminAccount): ContentAdminAccount {
 }
 
 function normalizeDoctor(user: DoctorAccount): DoctorAccount {
+  const doctorId =
+    user.doctor_id ?? user.doctor_profile?.doctor_id ?? null;
   return {
     ...user,
+    doctor_id: doctorId,
     name: user.full_name,
     createdAt: user.created_at ?? user.createdAt ?? new Date(0).toISOString(),
   };

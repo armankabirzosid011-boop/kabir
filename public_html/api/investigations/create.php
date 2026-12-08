@@ -8,6 +8,7 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../doctor_identity.php';
 
 handleCors();
 requireMethod('POST');
@@ -24,6 +25,18 @@ requirePatientScope($user, (int) $input['patient_id']);
 try {
     $db = Database::getInstance();
     $db->beginTransaction();
+
+    $orderingProfile = null;
+    $orderingProfileId = (int) (
+        $input['ordering_doctor_profile_id']
+        ?? $input['orderingDoctorProfileId']
+        ?? 0
+    );
+    if ($orderingProfileId > 0) {
+        $orderingProfile = requireDoctorAction($db, $user, [
+            'doctor_profile_id' => $orderingProfileId,
+        ]);
+    }
     
     // Verify patient exists
     $check = $db->prepare('SELECT id FROM patients WHERE id = :id');
@@ -108,6 +121,15 @@ try {
     ]);
     
     $investigationId = (int)$db->lastInsertId();
+    if ($orderingProfile
+        && doctorIdentityTableColumnExists($db, 'investigations', 'ordering_doctor_profile_id')) {
+        $db->prepare(
+            'UPDATE investigations SET ordering_doctor_profile_id=:doctor_profile_id WHERE id=:id'
+        )->execute([
+            ':doctor_profile_id' => (int) $orderingProfile['id'],
+            ':id' => $investigationId,
+        ]);
+    }
     $db->prepare("
         INSERT INTO investigation_events
             (investigation_id, actor_user_id, action, previous_status, new_status, metadata)

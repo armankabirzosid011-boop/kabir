@@ -53,6 +53,12 @@ import { LanguageProvider } from "./i18n/LanguageProvider";
 import LanguageSelector from "./i18n/LanguageSelector";
 import { canAccessAdminPath, getAdminPrincipal } from "./lib/adminAccess";
 import {
+  getLoginDestination,
+  isInternalProtectedRoute,
+  isPublicLandingRoute,
+  isPublicWebsiteRoute,
+} from "./lib/routeAccess";
+import {
   AdminAccessDenied,
   AdminSectionPage,
 } from "./pages/AdminControlPanelPage";
@@ -117,6 +123,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/Dashboard": "Dashboard",
   "/Patients": "Patients",
   "/Appointments": "Appointments",
+  "/Staff/Appointments": "Appointment Management",
   "/WardRound": "Ward Round",
   "/BedManagement": "Bed Management",
   "/PatientProfile": "Clinical Records",
@@ -147,18 +154,27 @@ const PAGE_TITLES: Record<string, string> = {
 function RootLayoutComponent() {
   const state = useRouterState();
   const pathname = state.location.pathname;
-  const { currentDoctor } = useEmailAuth();
+  const { currentDoctor, currentPatient } = useEmailAuth();
   const { isAdmin: isContentAdmin } = useAdminAuth();
   const currentPageName =
     PAGE_TITLES[pathname] ?? pathname.replace(/^\//, "");
-  const isPublicRoute =
-    pathname === "/" ||
-    pathname === "/Appointments" ||
-    pathname === "/classroom" ||
-    pathname === "/MedicalCalculators" ||
-    pathname.startsWith("/doctors/");
+  const isPublicRoute = isPublicWebsiteRoute(pathname);
   if (isPublicRoute) {
     return <Outlet />;
+  }
+  if (!currentDoctor && !currentPatient && !isContentAdmin) {
+    return (
+      <Layout currentPageName="Authentication required">
+        <AdminAccessDenied />
+      </Layout>
+    );
+  }
+  if (isInternalProtectedRoute(pathname) && (!currentDoctor || currentDoctor.role === "patient")) {
+    return (
+      <Layout currentPageName="Access restricted">
+        <AdminAccessDenied />
+      </Layout>
+    );
   }
   const principal = getAdminPrincipal(isContentAdmin, currentDoctor?.role);
   if (!canAccessAdminPath(principal, pathname)) {
@@ -201,7 +217,7 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: Dashboard,
+  component: () => null,
 });
 const adminDashboardRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -354,6 +370,11 @@ const medicalCalculatorsRoute = createRoute({
 const appointmentsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/Appointments",
+  component: () => null,
+});
+const internalAppointmentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/Staff/Appointments",
   component: Appointments,
 });
 const auditLogRoute = createRoute({
@@ -464,6 +485,7 @@ const routeTree = rootRoute.addChildren([
   adminSettingsRoute,
   adminNavigationRoute,
   appointmentsRoute,
+  internalAppointmentsRoute,
   auditLogRoute,
   wardRoundRoute,
   bedManagementRoute,
@@ -1948,6 +1970,9 @@ function AppRoot() {
   const handleStudentSignOut = useCallback(async () => {
     await authService.signOutStudent();
     setStudentSession(null);
+    if (window.location.pathname === "/Student") {
+      window.history.replaceState(window.history.state, "", "/");
+    }
   }, []);
 
   const handlePatientSignOut = useCallback(async () => {
@@ -2002,6 +2027,44 @@ function AppRoot() {
     isContentAdmin ||
     studentSession
   );
+  const authInitializedForRedirect = useRef(false);
+  const wasLoggedInForRedirect = useRef(false);
+  useEffect(() => {
+    if (isInitializing || isAdminInitializing) return;
+    if (!authInitializedForRedirect.current) {
+      authInitializedForRedirect.current = true;
+      wasLoggedInForRedirect.current = isLoggedIn;
+      return;
+    }
+
+    if (!wasLoggedInForRedirect.current && isLoggedIn) {
+      const destination = getLoginDestination({
+        role: currentDoctor?.role,
+        isPatient: !!currentPatient,
+        isContentAdmin,
+        isStudent: !!studentSession,
+      });
+      if (window.location.pathname !== destination) {
+        window.location.replace(destination);
+      }
+    } else if (wasLoggedInForRedirect.current && !isLoggedIn) {
+      if (
+        !isPublicWebsiteRoute(window.location.pathname)
+        && window.location.pathname !== "/Student"
+      ) {
+        window.history.replaceState(window.history.state, "", "/");
+      }
+    }
+    wasLoggedInForRedirect.current = isLoggedIn;
+  }, [
+    currentDoctor,
+    currentPatient,
+    isAdminInitializing,
+    isContentAdmin,
+    isInitializing,
+    isLoggedIn,
+    studentSession,
+  ]);
   const handleInactivityLogout = useCallback(async () => {
     try {
       if (currentDoctor) {
@@ -2393,6 +2456,48 @@ function AppRoot() {
     window.location.pathname === "/serial-display";
   if (isSerialDisplay) return <SerialDisplay />;
 
+  const authenticatedOrContentSession =
+    !!(currentDoctor || currentPatient || isContentAdmin || studentSession);
+  const publicPathname =
+    typeof window !== "undefined" ? window.location.pathname : "/";
+
+  if (authenticatedOrContentSession && isPublicWebsiteRoute(publicPathname)) {
+    if (isPublicLandingRoute(publicPathname)) {
+      return (
+        <>
+          <LandingPage
+            onLoginClick={() => setShowAuthModal(true)}
+            onAdminLoginClick={() => setShowAdminModal(true)}
+            isAdmin={isContentAdmin}
+            adminLogout={adminLogoutFn}
+          />
+          <Toaster position="top-right" richColors />
+        </>
+      );
+    }
+    if (publicPathname === "/MedicalCalculators") {
+      return (
+        <Suspense
+          fallback={
+            <div className="flex min-h-screen items-center justify-center">
+              <Loader2 className="size-8 animate-spin" />
+            </div>
+          }
+        >
+          <MedicalCalculatorsPage />
+        </Suspense>
+      );
+    }
+    return (
+      <>
+        <Suspense fallback={<div className="flex min-h-screen items-center justify-center"><Loader2 className="size-8 animate-spin" /></div>}>
+          <RouterProvider router={router} />
+        </Suspense>
+        <Toaster position="top-right" richColors />
+      </>
+    );
+  }
+
   if (studentSession) {
     return (
       <>
@@ -2774,12 +2879,21 @@ function AppRoot() {
       );
     }
 
+    if (pathname !== "/") {
+      return (
+        <>
+          <RouterProvider router={router} />
+          <Toaster position="top-right" richColors />
+        </>
+      );
+    }
+
     return (
       <>
         <LandingPage
           onLoginClick={() => setShowAuthModal(true)}
           onAdminLoginClick={() => setShowAdminModal(true)}
-          isAdmin={isContentAdmin}
+          isAdmin={false}
           adminLogout={adminLogoutFn}
         />
 

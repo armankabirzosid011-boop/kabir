@@ -1,4 +1,5 @@
 import { get, post } from "@/lib/apiClient";
+import type { CanonicalDoctorIdentity } from "@/types/doctorIdentity";
 
 export interface WardRoundPatient {
 	admission_id: number;
@@ -20,8 +21,12 @@ export interface WardRoundPatient {
 	latest_round_at: string | null;
 }
 
-export interface WardRoundRecord {
+export interface WardRoundRecord extends CanonicalDoctorIdentity {
 	id: number;
+	responsibleDoctorId?: number | null;
+	createdByUserId?: number | null;
+	updatedByUserId?: number | null;
+	finalizedByUserId?: number | null;
 	patient_id: number;
 	admission_id: number | null;
 	doctor_id: number;

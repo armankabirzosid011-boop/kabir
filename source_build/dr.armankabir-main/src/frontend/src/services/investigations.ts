@@ -6,9 +6,15 @@
  */
 
 import { get, post, del } from '../lib/apiClient';
+import type { CanonicalDoctorIdentity } from '../types/doctorIdentity';
 
-export interface InvestigationData {
+export interface InvestigationData extends CanonicalDoctorIdentity {
   id?: number;
+  orderingDoctorId?: number | null;
+  orderedByUserId?: number | null;
+  resultEnteredByUserId?: number | null;
+  verifiedByUserId?: number | null;
+  releasedByUserId?: number | null;
   patientId: number;
   testName: string;
   testCategory?: string;

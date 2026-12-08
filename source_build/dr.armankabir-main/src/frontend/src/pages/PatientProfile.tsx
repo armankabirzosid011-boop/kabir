@@ -1190,7 +1190,7 @@ export default function PatientProfile() {
     { label: "Patients", icon: Users, path: "/Patients" },
     { label: "Visits", icon: Stethoscope, path: "/Visits" },
     { label: "Prescriptions", icon: FileText, path: "/Prescriptions" },
-    { label: "Appointments", icon: Calendar, path: "/Appointments" },
+    { label: "Appointments", icon: Calendar, path: "/Staff/Appointments" },
     { label: "Settings", icon: Settings, path: "/Settings" },
   ];
 

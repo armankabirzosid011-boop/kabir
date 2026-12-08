@@ -3105,6 +3105,7 @@ export default function LandingPage({
     patientName: "",
     phone: "",
     doctor: "",
+    doctorProfileId: null as number | null,
     date: "",
     time: "",
     reason: "",
@@ -3144,6 +3145,7 @@ export default function LandingPage({
     try {
       await appointmentService.submitPublicRequest({
         bookingType: "chamber",
+        doctorProfileId: chamberForm.doctorProfileId ?? undefined,
         patientName: chamberForm.patientName.trim(),
         patientPhone: chamberForm.phone.trim(),
         doctor: chamberForm.doctor,
@@ -3241,11 +3243,12 @@ export default function LandingPage({
     setChamberForm((current) => ({
       ...current,
       doctor: selected.name,
+      doctorProfileId: selected.doctor_id ?? selected.id ?? null,
     }));
   }, [publishedDoctors]);
 
   const navLinks = [
-    { label: "Home", id: "home" },
+    { label: "Home", id: "top" },
     { label: "Classroom", id: "classroom" },
     { label: "Chamber", id: "chamber" },
     { label: "Appointments", id: "appointments" },
@@ -3347,7 +3350,7 @@ export default function LandingPage({
   ];
 
   return (
-    <div className="min-h-screen bg-background">
+    <div id="top" className="min-h-screen bg-background">
 			<HomepageAnnouncement />
       {isSiteConfigLoading && (
         <p className="sr-only" role="status">
@@ -3388,7 +3391,7 @@ export default function LandingPage({
           {/* Logo */}
           <button
             type="button"
-            onClick={() => scrollTo("home")}
+            onClick={() => scrollTo("top")}
             className="flex items-center gap-2.5 text-left"
             aria-label="Return to homepage"
           >
@@ -4989,12 +4992,15 @@ export default function LandingPage({
                                 <SelectValue placeholder="Select doctor" />
                               </SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="Dr. Arman Kabir">
-                                  Dr. Arman Kabir
-                                </SelectItem>
-                                <SelectItem value="Dr. Samia Shikder">
-                                  Dr. Samia Shikder
-                                </SelectItem>
+                                {publishedDoctors.map((profile) => (
+                                  <SelectItem
+                                    key={profile.doctor_id ?? profile.id}
+                                    value={profile.name}
+                                  >
+                                    {profile.name}
+                                    {profile.specialty ? ` — ${profile.specialty}` : ""}
+                                  </SelectItem>
+                                ))}
                               </SelectContent>
                             </Select>
                           </div>

@@ -32,9 +32,34 @@ unset($user['password_hash']);
 unset($user['token']);
 unset($user['expires_at']);
 
+$doctorProfile = null;
+$doctorProfileColumn = Database::getInstance()->prepare(
+    'SELECT COUNT(*) FROM information_schema.COLUMNS '
+    . 'WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=\'doctor_profiles\' AND COLUMN_NAME=\'user_id\''
+);
+$doctorProfileColumn->execute();
+if ((int) $doctorProfileColumn->fetchColumn() > 0) {
+    $profileStmt = Database::getInstance()->prepare(
+        'SELECT id,slug,name,designation,specialty,status,homepage_visible '
+        . 'FROM doctor_profiles '
+        . 'WHERE user_id=:user_id AND deleted_at IS NULL LIMIT 1'
+    );
+    $profileStmt->execute([':user_id' => (int) $user['id']]);
+    $doctorProfile = $profileStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
 successResponse([
     'user' => [
         'id' => (int)$user['id'],
+        'doctor_id' => $doctorProfile ? (int) $doctorProfile['id'] : null,
+        'doctor_profile' => $doctorProfile ? [
+            'doctor_id' => (int) $doctorProfile['id'],
+            'slug' => $doctorProfile['slug'],
+            'display_name' => $doctorProfile['name'],
+            'professional_title' => $doctorProfile['designation'] ?: $doctorProfile['specialty'],
+            'profile_status' => $doctorProfile['status'],
+            'homepage_visible' => (bool) $doctorProfile['homepage_visible'],
+        ] : null,
         'email' => $user['email'],
         'full_name' => $user['full_name'],
         'name_bn' => $user['name_bn'],

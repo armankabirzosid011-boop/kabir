@@ -8,6 +8,7 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../doctor_identity.php';
 
 handleCors();
 requireMethod('GET');
@@ -92,6 +93,18 @@ try {
     $stmt->execute();
     
     $appointments = $stmt->fetchAll();
+    foreach ($appointments as &$appointment) {
+        $appointment['doctor_profile_id'] = isset($appointment['doctor_profile_id'])
+            ? (int) $appointment['doctor_profile_id']
+            : null;
+        $canonical = canonicalDoctorFields(
+            $db,
+            $appointment['doctor_id'] ?? null,
+            $appointment['doctor_profile_id']
+        );
+        $appointment = array_merge($appointment, $canonical);
+    }
+    unset($appointment);
     
     paginatedResponse($appointments, $total, $pagination['page'], $pagination['limit']);
     

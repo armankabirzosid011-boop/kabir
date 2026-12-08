@@ -7,6 +7,7 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../appointment_central_service.php';
 
 handleCors();
 requireMethod('POST');
@@ -25,6 +26,9 @@ $bookingType = $input['booking_type'];
 if (!in_array($bookingType, ['chamber', 'admitted'], true)) {
     errorResponse('Invalid booking type.', 422);
 }
+if ($bookingType === 'admitted') {
+    errorResponse('Hospital admission requests must use the admission workflow, not appointment booking.', 422);
+}
 
 $readText = static function (string $key, int $maxLength, bool $required = false) use ($input): string {
     $value = $input[$key] ?? '';
@@ -41,9 +45,9 @@ $readText = static function (string $key, int $maxLength, bool $required = false
 
 $patientName = $readText('patient_name', 255, true);
 $patientPhone = $readText('patient_phone', 50, true);
-$doctor = $readText('doctor', 255);
-if ($bookingType === 'chamber' && $doctor === '') {
-    errorResponse('Choose a doctor for chamber appointments.', 422);
+$doctorProfileId = (int) ($input['doctor_profile_id'] ?? $input['doctorId'] ?? 0);
+if ($bookingType === 'chamber' && $doctorProfileId < 1) {
+    errorResponse('Choose a valid doctor for chamber appointments.', 422);
 }
 $appointmentDate = $readText('appointment_date', 10, true);
 $date = DateTimeImmutable::createFromFormat('!Y-m-d', $appointmentDate);
@@ -65,7 +69,7 @@ if ($appointmentTime !== '' && !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $app
 
 $details = [
     'booking_type' => $bookingType,
-    'doctor' => $doctor,
+    'doctor_profile_id' => $doctorProfileId,
     'chamber' => $readText('chamber', 255),
     'reason' => $readText('reason', 2000),
     'hospital_name' => $readText('hospital_name', 255),
@@ -76,80 +80,23 @@ $details = [
 
 try {
     $db = Database::getInstance();
-    $db->beginTransaction();
-
-    $normalizedPhone = preg_replace('/\D+/', '', $patientPhone) ?: '';
-    $patientId = null;
-    $patientStmt = $db->prepare(
-        'SELECT id FROM patients WHERE phone = :phone OR phone = :national LIMIT 1'
-    );
-    $nationalPhone = strlen($normalizedPhone) === 11 && str_starts_with($normalizedPhone, '0')
-        ? substr($normalizedPhone, 1)
-        : $normalizedPhone;
-    $patientStmt->execute([':phone' => $normalizedPhone, ':national' => $nationalPhone]);
-    $foundPatient = $patientStmt->fetch();
-    if ($foundPatient) {
-        $patientId = (int) $foundPatient['id'];
-    }
-
-    $month = date('Ym');
-    $sequence = $db->prepare(
-        'INSERT INTO appointment_number_sequences (sequence_month, last_number) '
-        . 'VALUES (:month, 1) ON DUPLICATE KEY UPDATE last_number = last_number + 1'
-    );
-    $sequence->execute([':month' => $month]);
-    $sequenceRead = $db->prepare('SELECT last_number FROM appointment_number_sequences WHERE sequence_month = :month');
-    $sequenceRead->execute([':month' => $month]);
-    $sequenceNumber = (int) $sequenceRead->fetchColumn();
-    $requestNumber = sprintf('APT-%s-%06d', $month, $sequenceNumber);
-
-    $serialStmt = $db->prepare(
-        'SELECT COALESCE(MAX(serial_number), 0) + 1 AS next_serial
-         FROM appointments
-         WHERE appointment_date=:date AND doctor_id IS NULL
-         FOR UPDATE'
-    );
-    $serialStmt->execute([':date' => $appointmentDate]);
-    $serialNumber = (int) $serialStmt->fetchColumn();
-
-    $stmt = $db->prepare(
-        'INSERT INTO appointments
-            (patient_id, patient_name, patient_phone, appointment_date, appointment_time, serial_number, request_number, booking_source,
-             `type`, `status`, chief_complaint, notes, is_public_request, created_by)
-         VALUES
-            (:patient_id, :patient_name, :patient_phone, :appointment_date, :appointment_time, :serial_number, :request_number, :booking_source,
-             :type, :status, :chief_complaint, :notes, 1, NULL)'
-    );
-    $stmt->execute([
-        ':patient_id' => $patientId,
-        ':patient_name' => $patientName,
-        ':patient_phone' => $patientPhone,
-        ':appointment_date' => $appointmentDate,
-        ':appointment_time' => $appointmentTime !== '' ? $appointmentTime : null,
-        ':serial_number' => $serialNumber,
-        ':request_number' => $requestNumber,
-        ':booking_source' => 'homepage',
-        ':type' => $bookingType === 'admitted' ? 'consultation' : 'regular',
-        ':status' => 'scheduled',
-        ':chief_complaint' => $details['reason'] ?: $details['admission_reason'],
-        ':notes' => json_encode($details, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+    $doctorProfileId = (int) ($input['doctor_profile_id'] ?? $input['doctorId'] ?? 0);
+    $actor = [];
+    $result = createCentralAppointment($db, $actor, [
+        'booking_type' => 'chamber',
+        'doctor_profile_id' => $doctorProfileId,
+        'patient_name' => $patientName,
+        'patient_phone' => $patientPhone,
+        'appointment_date' => $appointmentDate,
+        'appointment_time' => $appointmentTime,
+        'reason' => $details['reason'],
+        'chamber' => $details['chamber'],
+        'booking_source' => 'homepage',
+        'status' => 'scheduled',
     ]);
 
-    $appointmentId = (int) $db->lastInsertId();
-    $history = $db->prepare(
-        'INSERT INTO appointment_status_history (appointment_id, old_status, new_status, changed_by, change_reason) '
-        . 'VALUES (:appointment_id, NULL, \'scheduled\', NULL, \'Public booking request received\')'
-    );
-    $history->execute([':appointment_id' => $appointmentId]);
-    $db->commit();
-
     http_response_code(201);
-    successResponse([
-        'id' => $appointmentId,
-        'request_number' => $requestNumber,
-        'serial_number' => $serialNumber,
-        'patient_id' => $patientId,
-    ], 'Booking request received. Staff will contact you to confirm.');
+    successResponse($result, 'Booking request received. Staff will contact you to confirm.');
 } catch (Throwable $e) {
     if (isset($db) && $db->inTransaction()) $db->rollBack();
     error_log('Public appointment request failed: ' . $e->getMessage());

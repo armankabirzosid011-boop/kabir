@@ -34,7 +34,7 @@ try {
     $items = [
         ['dashboard', 'Dashboard', '/Dashboard', 'layout-dashboard', 'workspace', 10, null],
         ['patients', 'My Patients', '/Patients', 'users', 'workspace', 20, 'view_assigned_patients|view_all_patients|register_patient|view_patients'],
-        ['appointments', 'My Appointments', '/Appointments', 'calendar-days', 'workspace', 30, 'view_appointments'],
+        ['appointments', 'Appointment Management', '/Staff/Appointments', 'calendar-days', 'workspace', 30, 'view_appointments'],
         ['bed_management', 'Admission & Bed Management', '/BedManagement', 'bed-double', 'workspace', 40, 'view_beds|manage_beds|view_admissions|admit_patient'],
         ['clinical_records', 'Patient Records', '/PatientProfile', 'clipboard-list', 'clinical_care', 10, 'view_assigned_patients|view_all_patients|view_patients|manage_patient_records'],
         ['ward_round', 'Ward Round', '/WardRound', 'activity', 'clinical_care', 20, 'view_assigned_patients|view_all_patients|view_patients|view_admissions'],

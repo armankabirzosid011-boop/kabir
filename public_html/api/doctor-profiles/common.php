@@ -19,3 +19,24 @@ function doctorProfileSlug(string $value): string {
     $value = trim($value, '-');
     return mb_substr($value, 0, 191);
 }
+
+function decorateDoctorProfileIdentity(array $profile): array {
+    $doctorId = (int) ($profile['id'] ?? 0);
+    $profile['doctor_id'] = $doctorId > 0 ? $doctorId : null;
+    $profile['display_name'] = trim((string) ($profile['name'] ?? ''));
+    $profile['professional_title'] = trim((string) (
+        $profile['designation']
+        ?? $profile['specialty']
+        ?? ''
+    ));
+
+    $status = trim((string) ($profile['status'] ?? 'draft'));
+    if (!empty($profile['suspended_at'])) {
+        $status = 'suspended';
+    }
+    $profile['profile_status'] = $status;
+    $profile['user_id'] = isset($profile['user_id']) && (int) $profile['user_id'] > 0
+        ? (int) $profile['user_id']
+        : null;
+    return $profile;
+}

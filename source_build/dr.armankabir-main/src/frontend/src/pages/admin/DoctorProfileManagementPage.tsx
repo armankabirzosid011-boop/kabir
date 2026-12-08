@@ -76,6 +76,8 @@ export default function DoctorProfileManagementPage() {
           <div><Label>Workplace</Label><Input value={draft.workplace || ""} onChange={(e) => setDraft({...draft,workplace:e.target.value})} /></div>
           <div><Label>Years of experience</Label><Input type="number" min={0} value={draft.years_experience || 0} onChange={(e) => setDraft({...draft,years_experience:Number(e.target.value)})} /></div>
           <div><Label>Public contact</Label><Input value={draft.public_contact || ""} onChange={(e) => setDraft({...draft,public_contact:e.target.value})} /></div>
+          <div><Label>Linked account user ID</Label><Input type="number" min={1} value={draft.user_id ?? ""} onChange={(e) => setDraft({...draft,user_id:e.target.value ? Number(e.target.value) : null})} /><p className="mt-1 text-xs text-muted-foreground">Optional. The account must be an active doctor role.</p></div>
+          {draft.doctor_id && <div><Label>Permanent doctor ID</Label><Input value={String(draft.doctor_id)} readOnly /></div>}
           <div><Label>Profile level</Label><select className="h-10 w-full rounded-md border px-3" value={draft.presentation_level} onChange={(e) => setDraft({...draft,presentation_level:e.target.value as DoctorProfile["presentation_level"]})}><option value="basic">Basic</option><option value="complete">Complete</option><option value="featured">Featured</option></select></div>
           <div><Label>Display order</Label><Input type="number" value={draft.display_order || 0} onChange={(e) => setDraft({...draft,display_order:Number(e.target.value)})} /></div>
           <div className="sm:col-span-2">

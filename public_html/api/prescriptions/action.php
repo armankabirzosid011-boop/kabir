@@ -9,6 +9,7 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../doctor_identity.php';
 
 handleCors();
 requireMethod('POST');
@@ -145,6 +146,16 @@ try {
             ':signed_by' => $actorId,
             ':id' => $id,
         ]);
+        $signingProfile = resolveDoctorProfileForUser($db, $actorId);
+        if ($signingProfile
+            && doctorIdentityTableColumnExists($db, 'prescriptions', 'signing_doctor_profile_id')) {
+            $db->prepare(
+                'UPDATE prescriptions SET signing_doctor_profile_id=:doctor_profile_id WHERE id=:id'
+            )->execute([
+                ':doctor_profile_id' => (int) $signingProfile['id'],
+                ':id' => $id,
+            ]);
+        }
         $recordEvent('issued');
         logAudit($actorId, (int) $rx['patient_id'], 'issued', 'prescription', $id);
     } elseif ($action === 'cancel') {
@@ -197,6 +208,19 @@ try {
             ':old_id' => $id,
         ]);
         $newId = (int) $db->lastInsertId();
+        $amendingProfile = resolveDoctorProfileForUser($db, $actorId);
+        if ($amendingProfile) {
+            if (doctorIdentityTableColumnExists($db, 'prescriptions', 'prescribing_doctor_profile_id')) {
+                $db->prepare(
+                    'UPDATE prescriptions SET prescribing_doctor_profile_id=:doctor_profile_id WHERE id=:id'
+                )->execute([':doctor_profile_id'=>(int)$amendingProfile['id'], ':id'=>$newId]);
+            }
+            if (doctorIdentityTableColumnExists($db, 'prescriptions', 'signing_doctor_profile_id')) {
+                $db->prepare(
+                    'UPDATE prescriptions SET signing_doctor_profile_id=:doctor_profile_id WHERE id=:id'
+                )->execute([':doctor_profile_id'=>(int)$amendingProfile['id'], ':id'=>$newId]);
+            }
+        }
 
         $db->prepare('UPDATE prescriptions SET status=:superseded, superseded_by_id=:new_id, updated_at=NOW() WHERE id=:old_id')
             ->execute([':superseded' => 'superseded', ':new_id' => $newId, ':old_id' => $id]);

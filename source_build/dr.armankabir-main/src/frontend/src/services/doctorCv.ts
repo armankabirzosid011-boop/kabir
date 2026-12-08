@@ -14,6 +14,8 @@ export interface DoctorCvEntry {
 
 export interface DoctorCv {
   id?: number;
+  doctor_id?: number|null;
+  doctor_profile_id?: number|null;
   doctor_key: string;
   doctor_name_en: string;
   doctor_name_bn?: string | null;
