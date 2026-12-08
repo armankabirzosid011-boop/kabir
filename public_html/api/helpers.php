@@ -363,6 +363,7 @@ function staffRoles(): array {
         'nurse', 'staff', 'reception', 'doctor',
         'assistant_registrar', 'registrar',
         'assistant_professor', 'associate_professor', 'professor',
+        'pharmacist', 'laboratory_staff', 'accountant',
     ];
 }
 

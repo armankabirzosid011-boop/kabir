@@ -1,4 +1,4 @@
-import { get, post } from "@/lib/apiClient";
+import { get, post, upload } from "@/lib/apiClient";
 
 export interface DoctorProfile {
   id?: number;
@@ -32,6 +32,21 @@ export interface DoctorProfile {
   is_featured?: boolean|number;
   display_order?: number;
   cv?: { id:number; pdf_path:string } | null;
+  chambers?: Array<{
+    id: number;
+    name_en?: string;
+    name_bn?: string;
+    address_en?: string;
+    address_bn?: string;
+    phone?: string;
+    emergency_phone?: string;
+    visiting_days?: string;
+    opens_at?: string;
+    closes_at?: string;
+    latitude?: number;
+    longitude?: number;
+    google_maps_url?: string;
+  }>;
 }
 
 export const doctorProfileService = {
@@ -43,4 +58,13 @@ export const doctorProfileService = {
     post("/doctor-profiles/status.php", { id, action }),
   migrate: (profiles?: Partial<DoctorProfile>[] ) =>
     post<{ migrated: Record<string,string> }>("/doctor-profiles/migrate.php", { profiles }),
+  uploadPhoto: (file: File) => {
+    const form = new FormData();
+    form.append("photo", file);
+    return upload<{ url:string }>("/doctor-profiles/upload-photo.php", form);
+  },
+  permanentDelete: (id: number) =>
+    post("/doctor-profiles/permanent-delete.php", { id, confirm: true }),
+  saveChamber: (chamber: Record<string, unknown>) =>
+    post<{ id:number }>("/doctor-profiles/chamber-save.php", chamber),
 };

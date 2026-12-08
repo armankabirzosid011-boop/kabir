@@ -5,7 +5,7 @@ interface Props {
   hero: HeroSection;
   preview?: boolean;
   onEmergency?: () => void;
-  trustBadges?: Array<{ label: string; labelBn?: string }>;
+  trustBadges?: Array<{ label: string; labelBn?: string; icon?: string }>;
   language?: "en"|"bn";
   className?: string;
 }
@@ -17,6 +17,7 @@ const directionMap = {
 };
 
 export default function HeroPresentation({ hero, preview = false, onEmergency, trustBadges = [], language = "en", className = "" }: Props) {
+  if (!preview && hero.published === false) return null;
   const headlineSize = hero.headlineFontSize === "small" ? "text-3xl sm:text-4xl" : hero.headlineFontSize === "medium" ? "text-4xl sm:text-5xl" : "text-4xl sm:text-5xl md:text-6xl";
   const alignment = hero.headlineAlignment === "left" ? "text-left" : hero.headlineAlignment === "right" ? "text-right" : "text-center";
   const gradient = `linear-gradient(${directionMap[hero.gradientDirection || "diagonal"]}, ${hero.primaryColor || "#1d4ed8"} 0%, ${hero.secondaryColor || "#0d9488"} 100%)`;
@@ -43,16 +44,24 @@ export default function HeroPresentation({ hero, preview = false, onEmergency, t
         {showBn && hero.heroDescriptionBn && <p className="mx-auto mb-6 max-w-2xl text-sm text-blue-100/90 sm:text-base" lang="bn">{hero.heroDescriptionBn}</p>}
         <div className="flex flex-col justify-center gap-3 sm:flex-row">
           {[
-            { label: hero.cta1Label, labelBn: hero.cta1LabelBn, appointment: true, red: false },
-            { label: hero.cta2Label, labelBn: hero.cta2LabelBn, appointment: false, red: true },
+            { label: hero.cta1Label, labelBn: hero.cta1LabelBn, destination: hero.cta1Destination || "#appointments", emergency: false, red: false },
+            { label: hero.cta2Label, labelBn: hero.cta2LabelBn, destination: hero.cta2Destination || "#emergency", emergency: true, red: true },
           ].map((cta) => (
-            <button key={cta.label} type="button" onClick={preview ? undefined : cta.appointment ? () => window.location.href="/Appointments" : onEmergency} className={`inline-flex items-center justify-center gap-2 rounded-xl px-8 py-3.5 text-lg font-semibold shadow-lg transition-opacity ${cta.red ? "bg-red-500/90 text-white hover:bg-red-500" : "bg-white text-blue-700 hover:bg-blue-50"}`}>
-              {cta.appointment ? <CalendarDays className="size-5" /> : <AlertTriangle className="size-5" />}
+            <button key={cta.label} type="button" onClick={preview ? undefined : () => {
+              if (cta.emergency) {
+                onEmergency?.();
+              } else if (cta.destination.startsWith("#")) {
+                document.querySelector(cta.destination)?.scrollIntoView({ behavior: "smooth" });
+              } else {
+                window.location.href = cta.destination;
+              }
+            }} className={`inline-flex items-center justify-center gap-2 rounded-xl px-8 py-3.5 text-lg font-semibold shadow-lg transition-opacity ${cta.red ? "bg-red-500/90 text-white hover:bg-red-500" : "bg-white text-blue-700 hover:bg-blue-50"}`}>
+              {!cta.emergency ? <CalendarDays className="size-5" /> : <AlertTriangle className="size-5" />}
               <span>{showEn ? cta.label : cta.labelBn}<span className="block text-sm font-medium" lang="bn">{showBn ? cta.labelBn : cta.labelBn}</span></span>
             </button>
           ))}
         </div>
-        {hero.trustBadgesVisible !== false && trustBadges.length > 0 && <div className="mx-auto mt-10 grid max-w-2xl grid-cols-2 gap-3 sm:grid-cols-4">{trustBadges.map((badge) => <div key={badge.label} className="rounded-xl border border-white/20 bg-white/10 px-3 py-3 text-sm text-white backdrop-blur-sm"><p className="font-semibold">{showBn ? badge.labelBn || badge.label : badge.label}</p></div>)}</div>}
+        {hero.trustBadgesVisible !== false && trustBadges.length > 0 && <div className="mx-auto mt-10 grid max-w-2xl grid-cols-2 gap-3 sm:grid-cols-4">{trustBadges.map((badge) => <div key={badge.label} className="rounded-xl border border-white/20 bg-white/10 px-3 py-3 text-sm text-white backdrop-blur-sm">{badge.icon && <p className="mb-1 text-2xl">{badge.icon}</p>}<p className="font-semibold">{showBn ? badge.labelBn || badge.label : badge.label}</p></div>)}</div>}
       </div>
     </section>
   );

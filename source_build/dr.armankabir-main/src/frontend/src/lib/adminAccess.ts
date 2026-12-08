@@ -64,6 +64,7 @@ const contentAdminPaths = new Set([
 	"/Admin/Content",
 	"/Admin/Announcements",
 	"/Admin/Footer",
+	"/Admin/DoctorProfiles",
 ]);
 
 export function canAccessAdminPath(

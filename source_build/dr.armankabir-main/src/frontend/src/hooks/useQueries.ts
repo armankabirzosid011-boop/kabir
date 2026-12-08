@@ -161,6 +161,14 @@ export function useGetPrescriptionsByPatient(patientId: number | null) {
   return useQuery<Prescription[]>({ queryKey: ['prescriptions', patientId], queryFn: () => prescriptionService.getByPatient(patientId!), enabled: patientId !== null });
 }
 
+export function useGetVisitPrescriptionContext(visitId: number | null) {
+  return useQuery<Record<string, any>>({
+    queryKey: ['visit-prescription-context', visitId],
+    queryFn: () => prescriptionService.getVisitContext(visitId!),
+    enabled: visitId !== null,
+  });
+}
+
 export function useCreatePrescription() {
   const qc = useQueryClient();
   return useMutation({ mutationFn: (data: Parameters<typeof prescriptionService.create>[0]) => prescriptionService.create(data), onSuccess: (_, data) => qc.invalidateQueries({ queryKey: ['prescriptions', data.patientId] }) });

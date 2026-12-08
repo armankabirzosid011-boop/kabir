@@ -153,9 +153,11 @@ function get_database_info() {
         $stmt = $pdo->query("SELECT COUNT(*) as count FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = '" . DB_NAME . "'");
         $table_count = $stmt->fetch(PDO::FETCH_ASSOC)['count'];
         
-        // Check if migrations table exists
+        // Check if canonical or legacy migration tables exist
         $migrations_exist = $pdo->query(
-            "SELECT COUNT(*) as count FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = '" . DB_NAME . "' AND TABLE_NAME = '_migrations'"
+            "SELECT COUNT(*) as count FROM INFORMATION_SCHEMA.TABLES
+             WHERE TABLE_SCHEMA = '" . DB_NAME . "'
+               AND TABLE_NAME IN ('schema_migrations', '_migrations')"
         )->fetch(PDO::FETCH_ASSOC)['count'] > 0;
         
         return [

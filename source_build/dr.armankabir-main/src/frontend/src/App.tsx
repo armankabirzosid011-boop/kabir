@@ -151,6 +151,15 @@ function RootLayoutComponent() {
   const { isAdmin: isContentAdmin } = useAdminAuth();
   const currentPageName =
     PAGE_TITLES[pathname] ?? pathname.replace(/^\//, "");
+  const isPublicRoute =
+    pathname === "/" ||
+    pathname === "/Appointments" ||
+    pathname === "/classroom" ||
+    pathname === "/MedicalCalculators" ||
+    pathname.startsWith("/doctors/");
+  if (isPublicRoute) {
+    return <Outlet />;
+  }
   const principal = getAdminPrincipal(isContentAdmin, currentDoctor?.role);
   if (!canAccessAdminPath(principal, pathname)) {
     return (
@@ -166,7 +175,29 @@ function RootLayoutComponent() {
   );
 }
 
-const rootRoute = createRootRoute({ component: RootLayoutComponent });
+function PublicNotFound() {
+  return (
+    <main className="flex min-h-[60vh] items-center justify-center px-4 text-center">
+      <div>
+        <h1 className="text-3xl font-bold">Page not found</h1>
+        <p className="mt-3 text-muted-foreground">
+          The requested page does not exist or is no longer available.
+        </p>
+        <a
+          className="mt-6 inline-block rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground"
+          href="/"
+        >
+          Return to homepage
+        </a>
+      </div>
+    </main>
+  );
+}
+
+const rootRoute = createRootRoute({
+  component: RootLayoutComponent,
+  notFoundComponent: PublicNotFound,
+});
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
@@ -2696,10 +2727,10 @@ function AppRoot() {
 
 
   if (!currentDoctor && !isContentAdmin) {
-    if (
-      typeof window !== "undefined" &&
-      window.location.pathname === "/MedicalCalculators"
-    ) {
+    const pathname =
+      typeof window !== "undefined" ? window.location.pathname : "/";
+
+    if (pathname === "/MedicalCalculators") {
       return (
         <Suspense
           fallback={
@@ -2710,6 +2741,36 @@ function AppRoot() {
         >
           <MedicalCalculatorsPage />
         </Suspense>
+      );
+    }
+
+    if (
+      pathname === "/Appointments" ||
+      pathname === "/classroom" ||
+      pathname.startsWith("/doctors/")
+    ) {
+      return (
+        <>
+          <Suspense
+            fallback={
+              <div className="flex min-h-screen items-center justify-center">
+                <div className="size-8 animate-spin rounded-full border-b-2 border-primary" />
+              </div>
+            }
+          >
+            {pathname === "/Appointments" ? (
+              <LandingPage
+                onLoginClick={() => setShowAuthModal(true)}
+                onAdminLoginClick={() => setShowAdminModal(true)}
+                isAdmin={false}
+                adminLogout={adminLogoutFn}
+              />
+            ) : (
+              <RouterProvider router={router} />
+            )}
+          </Suspense>
+          <Toaster position="top-right" richColors />
+        </>
       );
     }
 

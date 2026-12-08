@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useEmailAuth } from "@/hooks/useEmailAuth";
-import { getDoctorEmail, loadFromStorage } from "@/hooks/useQueries";
+import { getDoctorEmail } from "@/hooks/useQueries";
 import {
   Activity,
   CheckCircle,
@@ -648,17 +648,19 @@ interface VisitFormProps {
   patientId: number;
   patient?: {
     fullName?: string;
-    dateOfBirth?: number;
+    dateOfBirth?: number | string;
     gender?: string;
     address?: string;
   };
   patientType?: string;
   visit?: Partial<VisitFormData>;
+  savedVisitId?: number | null;
+  onOpenPrescription?: (visitId: number) => void;
   /** When provided, the form element will be attached to this ref so the parent page can call requestSubmit() */
   formRef?: React.RefObject<HTMLFormElement | null>;
   onSubmit: (data: {
     patientId: number;
-    visitDate: number;
+    visitDate: string;
     chiefComplaint: string;
     historyOfPresentIllness: string | null;
     vitalSigns: {
@@ -672,6 +674,7 @@ interface VisitFormProps {
     diagnosis: string | null;
     notes: string | null;
     visitType: string;
+    clinicalContext: Record<string, unknown>;
   }) => void;
   onCancel: () => void;
   isLoading?: boolean;
@@ -701,6 +704,8 @@ export default function VisitForm({
   patientType,
   visit,
   formRef,
+  savedVisitId,
+  onOpenPrescription,
   onSubmit,
   onCancel,
   isLoading,
@@ -1516,102 +1521,66 @@ export default function VisitForm({
         ? selectedComplaints.join(", ")
         : formData.chief_complaint?.trim() || "";
 
-    const visitDate =
-      BigInt(new Date(formData.visit_date || nowDateTimeLocal()).getTime()) *
-      1000000n;
+    const visitDate = (formData.visit_date || nowDateTimeLocal()).slice(0, 10);
 
-    // Save extended visit form data to localStorage
-    try {
-      const doctorEmail = getDoctorEmail();
-      const existingVisits = loadFromStorage<{ id: number }>(
-        `visits_${doctorEmail}`,
-      );
-      const nextVisitId =
-        existingVisits.length === 0
-          ? 1n
-          : existingVisits.reduce(
-              (max, v) => (v.id > max ? v.id : max),
-              0n as number,
-            ) + 1n;
-      const extendedKey = `visit_form_data_${nextVisitId}_${doctorEmail}`;
-      const extendedData = {
-        visitType,
-        chiefComplaints: selectedComplaints,
-        complaintAnswers: (() => {
-          const result: Record<string, Record<string, string>> = {};
-          for (const complaint of selectedComplaints) {
-            const qs = getComplaintQuestions(complaint);
-            const ans = complaintAnswers[complaint] || [];
-            result[complaint] = {};
-            qs.forEach((q, i) => {
-              if (ans[i]) result[complaint][q.q] = ans[i];
-            });
-          }
-          return result;
-        })(),
-        systemReviewAnswers,
-        pastMedicalHistory: Object.entries(medicalHistory)
-          .filter(([, v]) => v === "+")
-          .map(([k]) => k),
-        pastMedicalHistoryAll: medicalHistory,
-        drugHistory: (formData.drug_history || [])
-          .filter((d) => d.drug_name?.trim())
-          .map((d) => ({
-            name: d.drug_name,
-            dose: d.dose,
-            duration: d.daily_dose,
-          })),
-        surgicalHistory: surgicalHistoryAnswers.filter(Boolean),
-        familyHistory: familyHistoryAnswers.filter(Boolean),
-        personalHistory: personalHistoryAnswers.filter(Boolean),
-        immunizationHistory: immunizationAnswers.filter(Boolean),
-        epiSchedule,
-        allergyHistory: allergyAnswers.filter(Boolean),
-        obstetricHistory: obstetricAnswers.filter(Boolean),
-        gynaecologicalHistory: gynaecologicalAnswers.filter(Boolean),
-        historyOfPresentIllness: formData.history_of_present_illness || "",
-        vitalSigns: {
-          bloodPressure: vs?.blood_pressure?.trim() || undefined,
-          pulse: vs?.pulse ? String(vs.pulse) : undefined,
-          temperature: vs?.temperature ? String(vs.temperature) : undefined,
-          respiratoryRate: vs?.respiratory_rate
-            ? String(vs.respiratory_rate)
-            : undefined,
-          oxygenSaturation: vs?.oxygen_saturation
-            ? String(vs.oxygen_saturation)
-            : undefined,
-          weight: vs?.weight ? String(vs.weight) : undefined,
-          height: vs?.height ? String(vs.height) : undefined,
-        },
-        generalExamFindings,
-        respiratoryExam,
-        neurologicalExam,
-        gastrointestinalExam,
-        musculoskeletalExam,
-        cardiovascularExam,
-        previousInvestigationRows: Array.isArray(
-          formData.previous_investigation_rows,
-        )
-          ? formData.previous_investigation_rows
-          : [],
-        differentialDiagnosis: formData.differential_diagnosis || "",
-        investigationAdvice: formData.investigation_advice || "",
-        diagnosis: formData.diagnosis || "",
-        salientFeatures: formData.salient_features || "",
-        otherMedicalHistory:
-          (formData as Record<string, unknown>).other_medical_history || "",
-        diagnosisStatus,
-        templateExamRows,
-      };
-      storage.setItem(extendedKey, JSON.stringify(extendedData));
-      // Clear autosave entry on successful manual save
-      if (autosaveKeyRef.current) {
-        storage.removeItem(autosaveKeyRef.current);
-        setAutosavedAt(null);
-      }
-    } catch {
-      // ignore storage errors
-    }
+    const clinicalContext = {
+      visitType,
+      chiefComplaints: selectedComplaints,
+      complaintAnswers: (() => {
+        const result: Record<string, Record<string, string>> = {};
+        for (const complaint of selectedComplaints) {
+          const qs = getComplaintQuestions(complaint);
+          const ans = complaintAnswers[complaint] || [];
+          result[complaint] = {};
+          qs.forEach((q, i) => {
+            if (ans[i]) result[complaint][q.q] = ans[i];
+          });
+        }
+        return result;
+      })(),
+      systemReviewAnswers,
+      pastMedicalHistory: Object.entries(medicalHistory)
+        .filter(([, v]) => v === "+")
+        .map(([k]) => k),
+      pastMedicalHistoryAll: medicalHistory,
+      drugHistory: (formData.drug_history || [])
+        .filter((d) => d.drug_name?.trim())
+        .map((d) => ({ name: d.drug_name, dose: d.dose, duration: d.daily_dose })),
+      surgicalHistory: surgicalHistoryAnswers.filter(Boolean),
+      familyHistory: familyHistoryAnswers.filter(Boolean),
+      personalHistory: personalHistoryAnswers.filter(Boolean),
+      immunizationHistory: immunizationAnswers.filter(Boolean),
+      epiSchedule,
+      allergyHistory: allergyAnswers.filter(Boolean),
+      obstetricHistory: obstetricAnswers.filter(Boolean),
+      gynaecologicalHistory: gynaecologicalAnswers.filter(Boolean),
+      historyOfPresentIllness: formData.history_of_present_illness || "",
+      vitalSigns: {
+        bloodPressure: vs?.blood_pressure?.trim() || undefined,
+        pulse: vs?.pulse ? String(vs.pulse) : undefined,
+        temperature: vs?.temperature ? String(vs.temperature) : undefined,
+        respiratoryRate: vs?.respiratory_rate ? String(vs.respiratory_rate) : undefined,
+        oxygenSaturation: vs?.oxygen_saturation ? String(vs.oxygen_saturation) : undefined,
+        weight: vs?.weight ? String(vs.weight) : undefined,
+        height: vs?.height ? String(vs.height) : undefined,
+      },
+      generalExamFindings,
+      respiratoryExam,
+      neurologicalExam,
+      gastrointestinalExam,
+      musculoskeletalExam,
+      cardiovascularExam,
+      previousInvestigationRows: Array.isArray(formData.previous_investigation_rows)
+        ? formData.previous_investigation_rows
+        : [],
+      differentialDiagnosis: formData.differential_diagnosis || "",
+      investigationAdvice: formData.investigation_advice || "",
+      diagnosis: formData.diagnosis || "",
+      salientFeatures: formData.salient_features || "",
+      otherMedicalHistory: (formData as Record<string, unknown>).other_medical_history || "",
+      diagnosisStatus,
+      templateExamRows,
+    };
 
     onSubmit({
       patientId,
@@ -1623,6 +1592,7 @@ export default function VisitForm({
       diagnosis: formData.diagnosis?.trim() || null,
       notes,
       visitType,
+      clinicalContext,
     });
   };
 
@@ -3313,6 +3283,22 @@ export default function VisitForm({
             )}
             Save Visit
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!savedVisitId}
+            onClick={() => {
+              if (!savedVisitId) {
+                toast.info("Save the History Taking Sheet before opening a prescription.");
+                return;
+              }
+              onOpenPrescription?.(savedVisitId);
+            }}
+            className="h-14"
+            data-ocid="visit_form.prescription_button"
+          >
+            Prescription
+          </Button>
         </div>
       </div>
 
@@ -3339,6 +3325,22 @@ export default function VisitForm({
             <Save className="h-5 w-5 mr-2" />
           )}
           Save Visit
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!savedVisitId}
+          onClick={() => {
+            if (!savedVisitId) {
+              toast.info("Save the History Taking Sheet before opening a prescription.");
+              return;
+            }
+            onOpenPrescription?.(savedVisitId);
+          }}
+          className="px-8 h-12 text-base"
+          data-ocid="visit_form.prescription_button"
+        >
+          Prescription
         </Button>
       </div>
 

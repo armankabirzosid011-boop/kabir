@@ -23,6 +23,39 @@ require_once __DIR__ . '/policy.php';
 // Auto-send security headers on every request
 sendSecurityHeaders();
 
+function isCentralSessionActive(string $accountType, int $accountId, string $tokenHash): bool {
+    try {
+        $db = Database::getInstance();
+        $stmt = $db->prepare('
+            SELECT 1 FROM auth_sessions
+            WHERE account_type = :account_type
+              AND account_id = :account_id
+              AND token_hash = :token_hash
+              AND revoked_at IS NULL
+              AND expires_at > NOW()
+            LIMIT 1
+        ');
+        $stmt->execute([
+            ':account_type' => $accountType,
+            ':account_id' => $accountId,
+            ':token_hash' => $tokenHash,
+        ]);
+        $found = (bool) $stmt->fetchColumn();
+        if (!$found) {
+            // Before migration/backfill, preserve compatibility with legacy rows.
+            $tableCheck = $db->prepare(
+                'SELECT COUNT(*) FROM information_schema.TABLES
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'auth_sessions\''
+            );
+            $tableCheck->execute();
+            if ((int) $tableCheck->fetchColumn() === 0) return true;
+        }
+        return $found;
+    } catch (\Throwable $e) {
+        return true;
+    }
+}
+
 /**
  * Get the authenticated user/session info from the session token.
  * Checks user_sessions, patient_sessions, and admin_sessions.
@@ -49,10 +82,14 @@ function getAuthUser(): ?array {
         $stmt->execute([':token' => $token, ':token_hash' => $tokenHash]);
         $user = $stmt->fetch();
         
-        if ($user) {
+        if ($user && isCentralSessionActive('user', (int) $user['id'], $tokenHash)) {
             // Update last activity
             $updateStmt = $db->prepare('UPDATE user_sessions SET last_activity = NOW() WHERE token = :token');
             $updateStmt->execute([':token' => $token]);
+            try {
+                $db->prepare('UPDATE auth_sessions SET last_activity = NOW() WHERE token_hash = :token_hash')
+                    ->execute([':token_hash' => $tokenHash]);
+            } catch (\Throwable $e) {}
             return sanitizeAuthUser($user);
         }
         
@@ -72,10 +109,14 @@ function getAuthUser(): ?array {
         $stmt->execute([':token' => $token, ':token_hash' => $tokenHash]);
         $patient = $stmt->fetch();
         
-        if ($patient) {
+        if ($patient && isCentralSessionActive('patient', (int) $patient['id'], $tokenHash)) {
             // Update last activity
             $updateStmt = $db->prepare('UPDATE patient_sessions SET last_activity = NOW() WHERE token = :token');
             $updateStmt->execute([':token' => $token]);
+            try {
+                $db->prepare('UPDATE auth_sessions SET last_activity = NOW() WHERE token_hash = :token_hash')
+                    ->execute([':token_hash' => $tokenHash]);
+            } catch (\Throwable $e) {}
             // Add a role field for compatibility with requireRole/requirePermission
             $patient['role'] = 'patient';
             return sanitizeAuthUser($patient);
@@ -94,10 +135,14 @@ function getAuthUser(): ?array {
         $stmt->execute([':token' => $token, ':token_hash' => $tokenHash]);
         $admin = $stmt->fetch();
         
-        if ($admin) {
+        if ($admin && isCentralSessionActive('admin_content', (int) $admin['id'], $tokenHash)) {
             // Update last activity
             $updateStmt = $db->prepare('UPDATE admin_sessions SET last_activity = NOW() WHERE token = :token');
             $updateStmt->execute([':token' => $token]);
+            try {
+                $db->prepare('UPDATE auth_sessions SET last_activity = NOW() WHERE token_hash = :token_hash')
+                    ->execute([':token_hash' => $tokenHash]);
+            } catch (\Throwable $e) {}
             // Add a role field for compatibility
             $admin['role'] = 'admin_content';
             return sanitizeAuthUser($admin);
@@ -158,6 +203,39 @@ function hasPermission(array $user, string $permission): bool {
     if (!isSessionRoleConsistent($user)) {
         return false;
     }
+    $permissionAliases = [
+        'patient.view' => 'view_patients',
+        'patient.create' => 'register_patient',
+        'patient.edit' => 'manage_patient_records',
+        'patient.archive' => 'delete_data',
+        'appointment.view' => 'view_appointments',
+        'appointment.create' => 'manage_appointments',
+        'appointment.edit' => 'manage_appointments',
+        'appointment.cancel' => 'manage_appointments',
+        'appointment.assign_doctor' => 'manage_appointments',
+        'clinical_record.view' => 'view_patients',
+        'clinical_record.create' => 'create_visit',
+        'clinical_record.edit' => 'edit_visit',
+        'prescription.create' => 'create_prescription',
+        'prescription.edit' => 'edit_prescription',
+        'prescription.finalize' => 'finalize_diagnosis',
+        'prescription.approve' => 'approve_prescription',
+        'prescription.issue' => 'issue_prescription',
+        'prescription.amend' => 'amend_prescription',
+        'prescription.cancel' => 'cancel_prescription',
+        'investigation.create' => 'order_investigations',
+        'investigation.verify' => 'verify_investigation_results',
+        'admission.create' => 'admit_patient',
+        'admission.discharge' => 'discharge_patient',
+        'payment.collect' => 'process_payments',
+        'payment.refund' => 'process_refunds',
+        'staff.manage' => 'manage_users',
+        'user.manage' => 'manage_users',
+        'role.manage' => 'manage_permissions',
+        'audit.view' => 'view_audit_logs',
+        'settings.manage' => 'manage_settings',
+    ];
+    $permission = $permissionAliases[$permission] ?? $permission;
 
     try {
         $db = Database::getInstance();
@@ -177,6 +255,16 @@ function hasPermission(array $user, string $permission): bool {
             $effect=$override->fetchColumn();
             if ($effect === 'deny') return false;
             if ($effect === 'allow') return true;
+            if (($user['session_type'] ?? '') === 'user') {
+                $userOverride=$db->prepare(
+                    'SELECT effect FROM user_permission_overrides
+                     WHERE user_id=:user_id AND permission_id=:permission_id'
+                );
+                $userOverride->execute([':user_id'=>(int)$user['id'], ':permission_id'=>$permissionId]);
+                $userEffect=$userOverride->fetchColumn();
+                if ($userEffect === 'deny') return false;
+                if ($userEffect === 'allow') return true;
+            }
             $role=$db->prepare(
                 'SELECT COUNT(*) FROM admin_account_roles ar
                  JOIN admin_role_permissions rp ON rp.role_id=ar.role_id
@@ -184,6 +272,18 @@ function hasPermission(array $user, string $permission): bool {
             );
             $role->execute([':account_type'=>$accountType,':account_id'=>$accountId,':permission_id'=>$permissionId]);
             if ((int)$role->fetchColumn()>0) return true;
+            if (($user['session_type'] ?? '') === 'user') {
+                $userRole=$db->prepare(
+                    'SELECT COUNT(*) FROM user_roles ur
+                     JOIN admin_role_permissions rp ON rp.role_id=ur.role_id
+                     WHERE ur.user_id=:user_id AND rp.permission_id=:permission_id'
+                );
+                $userRole->execute([
+                    ':user_id'=>(int)$user['id'],
+                    ':permission_id'=>$permissionId,
+                ]);
+                if ((int)$userRole->fetchColumn()>0) return true;
+            }
             // Central permission is registered, so a missing database grant is a
             // denial. Only permissions absent from the central registry retain
             // temporary compatibility fallback below.
@@ -606,7 +706,60 @@ function createSession(int $userId): string {
         ':user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? null,
         ':expires_at' => $expiresAt,
     ]);
+    try {
+        $db->prepare('
+            INSERT INTO auth_sessions
+                (account_type, account_id, token_hash, ip_address, user_agent, expires_at, last_activity)
+            VALUES
+                (\'user\', :account_id, :token_hash, :ip_address, :user_agent, :expires_at, NOW())
+        ')->execute([
+            ':account_id' => $userId,
+            ':token_hash' => $tokenHash,
+            ':ip_address' => $_SERVER['REMOTE_ADDR'] ?? null,
+            ':user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? null,
+            ':expires_at' => $expiresAt,
+        ]);
+    } catch (\Throwable $e) {
+        authErrorNotice('session.central', 'Central session table is not yet migrated.');
+    }
     
+    return $token;
+}
+
+function createPatientSession(int $patientLoginId): string {
+    $db = Database::getInstance();
+    $token = bin2hex(random_bytes(64));
+    $tokenHash = hash('sha256', $token);
+    $expiresAt = date('Y-m-d H:i:s', time() + SESSION_LIFETIME);
+
+    $db->prepare('
+        INSERT INTO patient_sessions
+            (patient_login_id, token, token_hash, ip_address, user_agent, expires_at)
+        VALUES
+            (:account_id, :token_hash, :token_hash, :ip_address, :user_agent, :expires_at)
+    ')->execute([
+        ':account_id' => $patientLoginId,
+        ':token_hash' => $tokenHash,
+        ':ip_address' => $_SERVER['REMOTE_ADDR'] ?? null,
+        ':user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? null,
+        ':expires_at' => $expiresAt,
+    ]);
+    try {
+        $db->prepare('
+            INSERT INTO auth_sessions
+                (account_type, account_id, token_hash, ip_address, user_agent, expires_at, last_activity)
+            VALUES
+                (\'patient\', :account_id, :token_hash, :ip_address, :user_agent, :expires_at, NOW())
+        ')->execute([
+            ':account_id' => $patientLoginId,
+            ':token_hash' => $tokenHash,
+            ':ip_address' => $_SERVER['REMOTE_ADDR'] ?? null,
+            ':user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? null,
+            ':expires_at' => $expiresAt,
+        ]);
+    } catch (\Throwable $e) {
+        authErrorNotice('session.central', 'Central session table is not yet migrated.');
+    }
     return $token;
 }
 
@@ -632,6 +785,22 @@ function createAdminSession(int $adminId): string {
         ':user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? null,
         ':expires_at' => $expiresAt,
     ]);
+    try {
+        $db->prepare('
+            INSERT INTO auth_sessions
+                (account_type, account_id, token_hash, ip_address, user_agent, expires_at, last_activity)
+            VALUES
+                (\'admin_content\', :account_id, :token_hash, :ip_address, :user_agent, :expires_at, NOW())
+        ')->execute([
+            ':account_id' => $adminId,
+            ':token_hash' => $tokenHash,
+            ':ip_address' => $_SERVER['REMOTE_ADDR'] ?? null,
+            ':user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? null,
+            ':expires_at' => $expiresAt,
+        ]);
+    } catch (\Throwable $e) {
+        authErrorNotice('session.central', 'Central session table is not yet migrated.');
+    }
     
     return $token;
 }
@@ -653,6 +822,15 @@ function destroySession(string $token): void {
             ':token' => $token,
             ':token_hash' => $tokenHash,
         ]);
+    }
+    try {
+            $db->prepare('
+                UPDATE auth_sessions
+                SET revoked_at = NOW()
+                WHERE token_hash = :token_hash AND revoked_at IS NULL
+            ')->execute([':token_hash' => $tokenHash]);
+    } catch (\Throwable $e) {
+            authErrorNotice('session.central', 'Could not revoke central session registry row.');
     }
     
     // Also clear the session cookie
@@ -804,7 +982,53 @@ function deactivateUserSessions(int $userId): void {
         $db = Database::getInstance();
         $stmt = $db->prepare('DELETE FROM user_sessions WHERE user_id = :user_id');
         $stmt->execute([':user_id' => $userId]);
+        $db->prepare('
+            UPDATE auth_sessions
+            SET revoked_at = NOW()
+            WHERE account_type = \'user\' AND account_id = :account_id AND revoked_at IS NULL
+        ')->execute([':account_id' => $userId]);
     } catch (\Exception $e) {
         error_log('Deactivate sessions error: ' . $e->getMessage());
     }
+}
+
+function revokeAllSessionsForAuthenticatedUser(array $user): int {
+    $db = Database::getInstance();
+    $sessionType = (string) ($user['session_type'] ?? '');
+
+    if ($sessionType === 'patient') {
+        $patientLoginId = (int) ($user['id'] ?? 0);
+        $stmt = $db->prepare('DELETE FROM patient_sessions WHERE patient_login_id = :account_id');
+        $stmt->execute([':account_id' => $patientLoginId]);
+        $revokedLegacy = (int) $stmt->rowCount();
+        $accountType = 'patient';
+    } elseif ($sessionType === 'admin_content') {
+        $adminId = (int) ($user['id'] ?? 0);
+        $stmt = $db->prepare('DELETE FROM admin_sessions WHERE admin_id = :account_id');
+        $stmt->execute([':account_id' => $adminId]);
+        $revokedLegacy = (int) $stmt->rowCount();
+        $accountType = 'admin_content';
+    } else {
+        $userId = (int) ($user['id'] ?? 0);
+        $stmt = $db->prepare('DELETE FROM user_sessions WHERE user_id = :account_id');
+        $stmt->execute([':account_id' => $userId]);
+        $revokedLegacy = (int) $stmt->rowCount();
+        $accountType = 'user';
+    }
+
+    $central = $db->prepare('
+        UPDATE auth_sessions
+        SET revoked_at = NOW()
+        WHERE account_type = :account_type
+          AND account_id = :account_id
+          AND revoked_at IS NULL
+    ');
+    $central->execute([
+        ':account_type' => $accountType,
+        ':account_id' => (int) ($sessionType === 'patient'
+            ? ($user['id'] ?? 0)
+            : ($user['id'] ?? 0)),
+    ]);
+    $revokedCentral = (int) $central->rowCount();
+    return max($revokedLegacy, $revokedCentral);
 }

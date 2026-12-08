@@ -21,7 +21,7 @@ import type {
 import type { SiteConfigSaveStatus } from "@/hooks/useSiteConfig";
 import { authService } from "@/services/auth";
 import HeroPresentation from "@/components/HeroPresentation";
-import { post } from "@/lib/apiClient";
+import { get, post } from "@/lib/apiClient";
 import {
   Megaphone,
   MinusCircle,
@@ -32,7 +32,7 @@ import {
   Settings,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -51,17 +51,34 @@ interface Props {
 // ──── Hero Tab ────────────────────────────────────────────────────────────────
 function HeroTab({
   config,
-  updateHero,
-  resetSection,
-}: Pick<Props, "config" | "updateHero" | "resetSection">) {
-  const h = config.heroSection;
+}: Pick<Props, "config">) {
+  const [h, setH] = useState<HeroSection>(config.heroSection);
   const [previewMode, setPreviewMode] = useState<"desktop"|"mobile">("desktop");
   const [language, setLanguage] = useState<"en"|"bn">("en");
   const [publishing, setPublishing] = useState(false);
+  const [draftReady, setDraftReady] = useState(false);
+  useEffect(() => {
+    void get<{ draft?: HeroSection }>("/frontpage/hero.php", { admin: "1" })
+      .then((result) => {
+        if (result.draft) setH(result.draft);
+      })
+      .catch(() => setH(config.heroSection))
+      .finally(() => setDraftReady(true));
+  }, [config.heroSection]);
+  const updateDraft = (patch: Partial<HeroSection>) =>
+    setH((current) => ({ ...current, ...patch }));
+  useEffect(() => {
+    if (!draftReady) return;
+    const timer = window.setTimeout(() => {
+      void post("/frontpage/hero.php?action=save_draft", { hero: h }).catch(() => undefined);
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [h, draftReady]);
   const publishHero = async () => {
     setPublishing(true);
     try {
       await post("/frontpage/hero.php?action=publish", { hero: h });
+      setH((current) => ({ ...current, published: true }));
       toast.success("Hero published.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not publish Hero.");
@@ -75,17 +92,17 @@ function HeroTab({
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={() => void publishHero()} disabled={publishing}>{publishing ? "Publishing…" : "Publish"}</Button>
           <Button size="sm" variant="outline" onClick={() => void post("/frontpage/hero.php?action=save_draft", { hero: h }).then(() => toast.success("Hero draft saved")).catch((error) => toast.error(error instanceof Error ? error.message : "Could not save draft"))}>Save Draft</Button>
-          <Button size="sm" variant="outline" onClick={() => void post("/frontpage/hero.php?action=unpublish", {}).then(() => toast.success("Hero unpublished")).catch((error) => toast.error(error instanceof Error ? error.message : "Could not unpublish"))}>Unpublish</Button>
-          <Button size="sm" variant="ghost" onClick={() => { if (window.confirm("Reset Hero to default?")) { resetSection("heroSection"); void post("/frontpage/hero.php?action=reset", {}).then(() => toast.success("Hero reset")).catch(() => toast.error("Reset failed")); } }}><RotateCcw className="mr-1 size-3" />Reset</Button>
+          <Button size="sm" variant="outline" onClick={() => void post("/frontpage/hero.php?action=unpublish", {}).then(() => { setH((current) => ({ ...current, published: false })); toast.success("Hero unpublished"); }).catch((error) => toast.error(error instanceof Error ? error.message : "Could not unpublish"))}>Unpublish</Button>
+          <Button size="sm" variant="ghost" onClick={() => { if (window.confirm("Reset Hero to default?")) { void post("/frontpage/hero.php?action=reset", {}).then((result: unknown) => { const response = result as { hero?: HeroSection }; if (response.hero) setH(response.hero); toast.success("Hero reset"); }).catch(() => toast.error("Reset failed")); } }}><RotateCcw className="mr-1 size-3" />Reset</Button>
         </div>
-        <div className="space-y-1.5"><Label>Headline (English)</Label><Textarea rows={2} value={h.taglineEn} onChange={(e)=>updateHero({taglineEn:e.target.value})} /></div>
-        <div className="space-y-1.5"><Label>Headline (Bangla)</Label><Textarea rows={2} lang="bn" value={h.taglineBn} onChange={(e)=>updateHero({taglineBn:e.target.value})} /></div>
-        <div className="grid grid-cols-2 gap-3"><div><Label>English subheading</Label><Input value={h.subheadingEn} onChange={(e)=>updateHero({subheadingEn:e.target.value})}/></div><div><Label>Bangla subheading</Label><Input lang="bn" value={h.subheadingBn} onChange={(e)=>updateHero({subheadingBn:e.target.value})}/></div></div>
-        <div className="grid grid-cols-2 gap-3"><div><Label>Supporting text</Label><Input value={h.heroTaglineEn ?? ""} onChange={(e)=>updateHero({heroTaglineEn:e.target.value})}/></div><div><Label>Bangla supporting text</Label><Input lang="bn" value={h.heroTaglineBn ?? ""} onChange={(e)=>updateHero({heroTaglineBn:e.target.value})}/></div></div>
-        <div className="grid grid-cols-2 gap-3"><div><Label>Description</Label><Textarea rows={3} value={h.heroDescriptionEn ?? ""} onChange={(e)=>updateHero({heroDescriptionEn:e.target.value})}/></div><div><Label>Bangla description</Label><Textarea rows={3} lang="bn" value={h.heroDescriptionBn ?? ""} onChange={(e)=>updateHero({heroDescriptionBn:e.target.value})}/></div></div>
-        <div className="space-y-2"><Label>Background</Label><div className="grid grid-cols-2 gap-3"><label className="text-xs">Primary<Input type="color" value={h.primaryColor || "#1d4ed8"} onChange={(e)=>updateHero({primaryColor:e.target.value})}/></label><label className="text-xs">Secondary<Input type="color" value={h.secondaryColor || "#0d9488"} onChange={(e)=>updateHero({secondaryColor:e.target.value})}/></label></div><select className="h-10 w-full rounded-md border px-3 text-sm" value={h.gradientDirection || "diagonal"} onChange={(e)=>updateHero({gradientDirection:e.target.value as HeroSection["gradientDirection"]})}><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option><option value="diagonal">Diagonal</option></select></div>
-        <div className="grid grid-cols-2 gap-3"><div><Label>CTA 1</Label><Input value={h.cta1Label} onChange={(e)=>updateHero({cta1Label:e.target.value})}/><Input className="mt-2" lang="bn" value={h.cta1LabelBn} onChange={(e)=>updateHero({cta1LabelBn:e.target.value})}/></div><div><Label>CTA 2</Label><Input value={h.cta2Label} onChange={(e)=>updateHero({cta2Label:e.target.value})}/><Input className="mt-2" lang="bn" value={h.cta2LabelBn} onChange={(e)=>updateHero({cta2LabelBn:e.target.value})}/></div></div>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={h.trustBadgesVisible !== false} onChange={(e)=>updateHero({trustBadgesVisible:e.target.checked})}/>Show trust badges</label>
+        <div className="space-y-1.5"><Label>Headline (English)</Label><Textarea rows={2} value={h.taglineEn} onChange={(e)=>updateDraft({taglineEn:e.target.value})} /></div>
+        <div className="space-y-1.5"><Label>Headline (Bangla)</Label><Textarea rows={2} lang="bn" value={h.taglineBn} onChange={(e)=>updateDraft({taglineBn:e.target.value})} /></div>
+        <div className="grid grid-cols-2 gap-3"><div><Label>English subheading</Label><Input value={h.subheadingEn} onChange={(e)=>updateDraft({subheadingEn:e.target.value})}/></div><div><Label>Bangla subheading</Label><Input lang="bn" value={h.subheadingBn} onChange={(e)=>updateDraft({subheadingBn:e.target.value})}/></div></div>
+        <div className="grid grid-cols-2 gap-3"><div><Label>Supporting text</Label><Input value={h.heroTaglineEn ?? ""} onChange={(e)=>updateDraft({heroTaglineEn:e.target.value})}/></div><div><Label>Bangla supporting text</Label><Input lang="bn" value={h.heroTaglineBn ?? ""} onChange={(e)=>updateDraft({heroTaglineBn:e.target.value})}/></div></div>
+        <div className="grid grid-cols-2 gap-3"><div><Label>Description</Label><Textarea rows={3} value={h.heroDescriptionEn ?? ""} onChange={(e)=>updateDraft({heroDescriptionEn:e.target.value})}/></div><div><Label>Bangla description</Label><Textarea rows={3} lang="bn" value={h.heroDescriptionBn ?? ""} onChange={(e)=>updateDraft({heroDescriptionBn:e.target.value})}/></div></div>
+        <div className="space-y-2"><Label>Background</Label><div className="grid grid-cols-2 gap-3"><label className="text-xs">Primary<Input type="color" value={h.primaryColor || "#1d4ed8"} onChange={(e)=>updateDraft({primaryColor:e.target.value})}/></label><label className="text-xs">Secondary<Input type="color" value={h.secondaryColor || "#0d9488"} onChange={(e)=>updateDraft({secondaryColor:e.target.value})}/></label></div><select className="h-10 w-full rounded-md border px-3 text-sm" value={h.gradientDirection || "diagonal"} onChange={(e)=>updateDraft({gradientDirection:e.target.value as HeroSection["gradientDirection"]})}><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option><option value="diagonal">Diagonal</option></select></div>
+        <div className="grid grid-cols-2 gap-3"><div><Label>CTA 1</Label><Input value={h.cta1Label} onChange={(e)=>updateDraft({cta1Label:e.target.value})}/><Input className="mt-2" lang="bn" value={h.cta1LabelBn} onChange={(e)=>updateDraft({cta1LabelBn:e.target.value})}/><Input className="mt-2" placeholder="#appointments or /Appointments" value={h.cta1Destination ?? ""} onChange={(e)=>updateDraft({cta1Destination:e.target.value})}/></div><div><Label>CTA 2</Label><Input value={h.cta2Label} onChange={(e)=>updateDraft({cta2Label:e.target.value})}/><Input className="mt-2" lang="bn" value={h.cta2LabelBn} onChange={(e)=>updateDraft({cta2LabelBn:e.target.value})}/><Input className="mt-2" placeholder="#emergency or /..." value={h.cta2Destination ?? ""} onChange={(e)=>updateDraft({cta2Destination:e.target.value})}/></div></div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={h.trustBadgesVisible !== false} onChange={(e)=>updateDraft({trustBadgesVisible:e.target.checked})}/>Show trust badges</label>
       </div>
       <div className="min-w-0 rounded-xl border bg-muted/30 p-3">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold">Live preview</p><div className="flex gap-2"><Button size="sm" variant={previewMode==="desktop"?"default":"outline"} onClick={()=>setPreviewMode("desktop")}>Desktop</Button><Button size="sm" variant={previewMode==="mobile"?"default":"outline"} onClick={()=>setPreviewMode("mobile")}>Mobile</Button><Button size="sm" variant={language==="en"?"default":"outline"} onClick={()=>setLanguage(language==="en"?"bn":"en")}>{language==="en"?"Bangla":"English"}</Button></div></div>
@@ -1028,11 +1045,7 @@ export default function AdminFrontPagePanel(props: Props) {
             </TabsList>
 
             <TabsContent value="hero">
-              <HeroTab
-                config={props.config}
-                updateHero={props.updateHero}
-                resetSection={props.resetSection}
-              />
+              <HeroTab config={props.config} />
             </TabsContent>
             <TabsContent value="about">
               <AboutTab

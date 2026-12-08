@@ -29,6 +29,14 @@ if (!is_array($input['medications']) || empty($input['medications'])) {
 
 try {
     $db = Database::getInstance();
+    if (isset($input['visitId']) && (int) $input['visitId'] > 0) {
+        $visitStmt = $db->prepare('SELECT patient_id FROM visits WHERE id = :visit_id');
+        $visitStmt->execute([':visit_id' => (int) $input['visitId']]);
+        $visitRow = $visitStmt->fetch();
+        if (!$visitRow || (int) $visitRow['patient_id'] !== (int) $input['patientId']) {
+            errorResponse('Visit does not belong to the selected patient.', 409);
+        }
+    }
     $db->beginTransaction();
 
     $role = (string) ($user['role'] ?? '');
@@ -38,6 +46,35 @@ try {
     $status = $isIntern
         ? 'draft'
         : (in_array($requestedStatus, ['draft', 'pending_approval'], true) ? $requestedStatus : 'issued');
+
+    if (in_array($status, ['draft', 'pending_approval'], true)
+        && isset($input['visitId'])
+        && (int) $input['visitId'] > 0) {
+        $existingStmt = $db->prepare('
+            SELECT id FROM prescriptions
+            WHERE patient_id = :patient_id
+              AND visit_id = :visit_id
+              AND status = :status
+              AND draft_owner_user_id = :owner_id
+            ORDER BY id DESC LIMIT 1
+        ');
+        $existingStmt->execute([
+            ':patient_id' => (int) $input['patientId'],
+            ':visit_id' => (int) $input['visitId'],
+            ':status' => $status,
+            ':owner_id' => (int) $user['id'],
+        ]);
+        $existingDraft = $existingStmt->fetch();
+        if ($existingDraft) {
+            $db->rollBack();
+            successResponse([
+                'id' => (int) $existingDraft['id'],
+                'message' => 'Existing draft prescription returned',
+                'duplicate' => true,
+            ]);
+            exit;
+        }
+    }
 
     if (!$isIntern && !$isSigningRole) {
         errorResponse('You do not have permission to create a prescription.', 403);

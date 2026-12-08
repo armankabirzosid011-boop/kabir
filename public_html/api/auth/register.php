@@ -126,6 +126,15 @@ try {
             ]);
 
             assertRowsAffected($updateStmt, 'register.reregister', 're-registration');
+            $roleRow = $db->prepare('SELECT id FROM admin_roles WHERE slug=:slug LIMIT 1');
+            $roleRow->execute([':slug'=>$role]);
+            $roleId=(int)$roleRow->fetchColumn();
+            if ($roleId>0) {
+                $db->prepare('DELETE FROM user_roles WHERE user_id=:user_id')
+                    ->execute([':user_id'=>(int)$existing['id']]);
+                $db->prepare('INSERT IGNORE INTO user_roles (user_id,role_id) VALUES (:user_id,:role_id)')
+                    ->execute([':user_id'=>(int)$existing['id'],':role_id'=>$roleId]);
+            }
 
             // Log audit
             logAudit(null, null, 'update', 'user', $existing['id'],
@@ -165,6 +174,13 @@ try {
     ]);
 
     $userId = (int) $db->lastInsertId();
+    $roleRow = $db->prepare('SELECT id FROM admin_roles WHERE slug=:slug LIMIT 1');
+    $roleRow->execute([':slug'=>$role]);
+    $roleId=(int)$roleRow->fetchColumn();
+    if ($roleId>0) {
+        $db->prepare('INSERT IGNORE INTO user_roles (user_id,role_id) VALUES (:user_id,:role_id)')
+            ->execute([':user_id'=>$userId,':role_id'=>$roleId]);
+    }
 
     // Never report success unless the row actually exists in MySQL.
     if ($userId < 1) {

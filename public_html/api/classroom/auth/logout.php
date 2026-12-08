@@ -8,9 +8,11 @@
 
 require_once __DIR__ . '/../../config_loader.php';
 require_once __DIR__ . '/../../helpers.php';
+require_once __DIR__ . '/../../auth/middleware.php';
 
 handleCors();
 requireMethod('POST');
+requireCsrfToken();
 
 try {
     $db = Database::getInstance();
@@ -28,19 +30,7 @@ try {
         }
     }
     
-    if ($token) {
-        // Destroy session from all session tables
-        $stmt = $db->prepare('DELETE FROM user_sessions WHERE token = :token');
-        $stmt->execute([':token' => $token]);
-        
-        // Also clean patient_sessions if applicable
-        $stmt = $db->prepare('DELETE FROM patient_sessions WHERE token = :token');
-        $stmt->execute([':token' => $token]);
-        
-        // Also clean admin_sessions if applicable
-        $stmt = $db->prepare('DELETE FROM admin_sessions WHERE token = :token');
-        $stmt->execute([':token' => $token]);
-    }
+    if ($token) destroySession($token);
     
     // Clear the session cookie
     if (isset($_COOKIE['session_token'])) {

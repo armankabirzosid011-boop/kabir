@@ -32,7 +32,7 @@ export default function DoctorProfilePage() {
   if (error || !doctor) return <main className="mx-auto max-w-3xl px-4 py-16 text-center"><h1 className="text-2xl font-bold">Doctor profile unavailable</h1><p className="mt-3 text-muted-foreground">{error}</p></main>;
 
   const startAppointment = () => {
-    window.location.href = "/Appointments";
+    window.location.href = `/Appointments?doctor=${encodeURIComponent(String(doctor.id ?? doctor.slug))}`;
   };
 
   return (
@@ -56,7 +56,26 @@ export default function DoctorProfilePage() {
 
         <div className="mt-6 grid gap-6 md:grid-cols-2">
           {(doctor.full_bio || doctor.short_bio) && <Card><CardContent className="p-6"><h2 className="text-xl font-bold">About the Doctor</h2><p className="mt-3 whitespace-pre-line text-muted-foreground">{doctor.full_bio || doctor.short_bio}</p></CardContent></Card>}
-          {(doctor.workplace || doctor.chamber_name || doctor.chamber_address) && <Card><CardContent className="p-6"><h2 className="text-xl font-bold">Hospital and Chamber</h2><div className="mt-3 space-y-2 text-sm text-muted-foreground">{doctor.workplace && <p className="flex gap-2"><Building2 className="mt-0.5 size-4 shrink-0" />{doctor.workplace}</p>}<p>{doctor.chamber_name}</p><p className="whitespace-pre-line">{doctor.chamber_address}</p>{doctor.public_contact && <p>{doctor.public_contact}</p>}</div></CardContent></Card>}
+          {(doctor.workplace || doctor.chamber_name || doctor.chamber_address || (doctor.chambers?.length ?? 0) > 0) && (
+            <Card>
+              <CardContent className="p-6">
+                <h2 className="text-xl font-bold">Hospital and Chambers</h2>
+                <div className="mt-3 space-y-3 text-sm text-muted-foreground">
+                  {doctor.workplace && <p className="flex gap-2"><Building2 className="mt-0.5 size-4 shrink-0" />{doctor.workplace}</p>}
+                  {doctor.chambers?.map((chamber) => (
+                    <div key={chamber.id} className="rounded-lg border p-3">
+                      {chamber.name_en && <p className="font-semibold text-foreground">{chamber.name_en}</p>}
+                      {chamber.address_en && <p className="whitespace-pre-line">{chamber.address_en}</p>}
+                      {chamber.visiting_days && <p>Visiting days: {chamber.visiting_days}</p>}
+                      {chamber.opens_at && chamber.closes_at && <p>{chamber.opens_at} – {chamber.closes_at}</p>}
+                      {chamber.phone && <p>{chamber.phone}</p>}
+                    </div>
+                  ))}
+                  {!doctor.chambers?.length && doctor.chamber_address && <p className="whitespace-pre-line">{doctor.chamber_address}</p>}
+                </div>
+              </CardContent>
+            </Card>
+          )}
           {doctor.appointment_instructions && <Card><CardContent className="p-6"><h2 className="text-xl font-bold">Appointment Instructions</h2><p className="mt-3 whitespace-pre-line text-muted-foreground">{doctor.appointment_instructions}</p></CardContent></Card>}
           {doctor.cv?.pdf_path && <Card><CardContent className="p-6"><h2 className="text-xl font-bold">Doctor CV</h2><a href={doctor.cv.pdf_path} target="_blank" rel="noreferrer"><Button className="mt-3" variant="outline"><Download className="mr-2 size-4" />View / Download CV</Button></a></CardContent></Card>}
         </div>

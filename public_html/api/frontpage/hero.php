@@ -45,6 +45,7 @@ $allowed = [
     'backgroundType','primaryColor','secondaryColor','gradientDirection','backgroundImage',
     'imagePosition','imageSize','overlayOpacity','fallbackColor','headlineFontSize',
     'headlineAlignment','headlineColor','trustBadgesVisible','published',
+    'cta1Destination','cta2Destination',
 ];
 $draft = [];
 foreach ($allowed as $key) {
@@ -58,6 +59,30 @@ if (isset($draft['backgroundType']) && !in_array($draft['backgroundType'], ['gra
 }
 if (isset($draft['gradientDirection']) && !in_array($draft['gradientDirection'], ['horizontal','vertical','diagonal'], true)) {
     errorResponse('Invalid gradient direction.', 422);
+}
+if (isset($draft['imagePosition']) && !in_array($draft['imagePosition'], ['center','top','bottom'], true)) {
+    errorResponse('Invalid Hero image position.', 422);
+}
+if (isset($draft['imageSize']) && !in_array($draft['imageSize'], ['cover','contain'], true)) {
+    errorResponse('Invalid Hero image size.', 422);
+}
+if (isset($draft['headlineFontSize']) && !in_array($draft['headlineFontSize'], ['small','medium','large'], true)) {
+    errorResponse('Invalid Hero headline font size.', 422);
+}
+if (isset($draft['headlineAlignment']) && !in_array($draft['headlineAlignment'], ['left','center','right'], true)) {
+    errorResponse('Invalid Hero headline alignment.', 422);
+}
+foreach (['cta1Destination','cta2Destination'] as $destinationKey) {
+    if (!isset($draft[$destinationKey])) continue;
+    $destination = trim((string) $draft[$destinationKey]);
+    if ($destination !== ''
+        && !str_starts_with($destination, '#')
+        && !str_starts_with($destination, '/')
+        && !preg_match('#^https?://#i', $destination)
+    ) {
+        errorResponse('Invalid Hero CTA destination.', 422);
+    }
+    $draft[$destinationKey] = $destination;
 }
 
 try {
@@ -79,6 +104,33 @@ try {
         $published = mergeFrontPageContent($current, $draft);
         $published['published'] = true;
         saveFrontPageSetting($db, 'siteConfig', mergeFrontPageContent($siteConfig, ['heroSection' => $published]), (int) ($user['id'] ?? 0));
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS hero_section_versions (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                version_number INT UNSIGNED NOT NULL,
+                hero_data JSON NOT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'draft',
+                created_by BIGINT UNSIGNED NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                published_by BIGINT UNSIGNED NULL,
+                published_at DATETIME NULL,
+                PRIMARY KEY (id),
+                UNIQUE KEY uq_hero_version_number (version_number),
+                KEY idx_hero_status_created (status, created_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+        $versionNumber = (int) $db->query("SELECT COALESCE(MAX(version_number), 0) + 1 FROM hero_section_versions")->fetchColumn();
+        $versionStmt = $db->prepare("
+            INSERT INTO hero_section_versions
+                (version_number, hero_data, status, created_by, published_by, published_at)
+            VALUES
+                (:version_number, :hero_data, 'published', :actor, :actor, NOW())
+        ");
+        $versionStmt->execute([
+            ':version_number' => $versionNumber,
+            ':hero_data' => json_encode($published, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            ':actor' => (int) ($user['id'] ?? 0),
+        ]);
         logAudit((int) $user['id'], null, 'publish', 'hero_section', $current, $published);
         $db->commit();
         successResponse(['hero' => $published], 'Hero published');
@@ -95,6 +147,7 @@ try {
     if ($action === 'reset') {
         $defaults = defaultFrontPageConfig()['heroSection'];
         saveFrontPageSetting($db, 'siteConfig', mergeFrontPageContent($siteConfig, ['heroSection' => $defaults]), (int) ($user['id'] ?? 0));
+        saveFrontPageSetting($db, 'heroDraft', $defaults, (int) ($user['id'] ?? 0));
         logAudit((int) $user['id'], null, 'reset', 'hero_section', $current, $defaults);
         $db->commit();
         successResponse(['hero' => $defaults], 'Hero reset to default');

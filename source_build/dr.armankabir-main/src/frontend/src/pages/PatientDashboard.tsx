@@ -129,6 +129,7 @@ export default function PatientDashboard({
   const [rxPatientRegisterNumber, setRxPatientRegisterNumber] = useState<
     string | undefined
   >();
+  const [rxVisitId, setRxVisitId] = useState<number | undefined>();
   const [selectedVisit, setSelectedVisit] = useState<Visit | null>(null);
   const [selectedRx, setSelectedRx] = useState<Prescription | null>(null);
   const [savedPads, setSavedPads] = useState<Array<Record<string, unknown>>>(
@@ -455,13 +456,10 @@ export default function PatientDashboard({
     regNum?: string,
   ) {
     setRxInitialDiagnosis(diagnosis);
+    setRxVisitId(forVisitId);
     setRxForceVisitData(!!forVisitId);
     try {
-      if (forVisitId !== undefined) {
-        const loaded = getVisitFormData(forVisitId);
-        if (loaded) setRxVisitExtendedData(loaded as Record<string, unknown>);
-        else if (extendedData) setRxVisitExtendedData(extendedData);
-      } else if (extendedData) {
+      if (extendedData) {
         setRxVisitExtendedData(extendedData);
       }
       if (patientId && !regNum) {
@@ -946,6 +944,7 @@ export default function PatientDashboard({
       {showRxForm && patientId && (
         <UpgradedPrescriptionEMR
           patientId={patientId}
+          visitId={rxVisitId}
           patientName={patient?.fullName ?? ""}
           patientAge={age ?? undefined}
           patientGender={patient?.gender ?? ""}
@@ -984,6 +983,7 @@ export default function PatientDashboard({
       {editRx && patientId && (
         <UpgradedPrescriptionEMR
           patientId={patientId}
+          visitId={editRx.visitId ?? undefined}
           patientName={patient?.fullName ?? ""}
           patientAge={age ?? undefined}
           patientGender={patient?.gender ?? ""}

@@ -94,6 +94,9 @@ try {
         $update->execute([':hash' => $passwordHash, ':id' => $accountId]);
         $db->prepare('DELETE FROM user_sessions WHERE user_id = :id')
             ->execute([':id' => $accountId]);
+        $db->prepare('UPDATE auth_sessions SET revoked_at = NOW()
+                      WHERE account_type = \'user\' AND account_id = :id AND revoked_at IS NULL')
+            ->execute([':id' => $accountId]);
 
         if (($account['role'] ?? '') === 'admin') {
             $linkedAdminQuery = $db->prepare(
@@ -106,12 +109,18 @@ try {
                     ->execute([':hash' => $passwordHash, ':id' => $linkedAdminId]);
                 $db->prepare('DELETE FROM admin_sessions WHERE admin_id = :id')
                     ->execute([':id' => $linkedAdminId]);
+                $db->prepare('UPDATE auth_sessions SET revoked_at = NOW()
+                              WHERE account_type = \'admin_content\' AND account_id = :id AND revoked_at IS NULL')
+                    ->execute([':id' => $linkedAdminId]);
             }
         }
     } else {
         $update = $db->prepare('UPDATE patient_login SET password_hash = :hash WHERE id = :id');
         $update->execute([':hash' => $passwordHash, ':id' => $accountId]);
         $db->prepare('DELETE FROM patient_sessions WHERE patient_login_id = :id')
+            ->execute([':id' => $accountId]);
+        $db->prepare('UPDATE auth_sessions SET revoked_at = NOW()
+                      WHERE account_type = \'patient\' AND account_id = :id AND revoked_at IS NULL')
             ->execute([':id' => $accountId]);
     }
 

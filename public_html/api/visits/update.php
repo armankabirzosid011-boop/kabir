@@ -39,11 +39,15 @@ try {
             physical_examination = :pe, 
             diagnosis = :diagnosis, 
             notes = :notes, 
+            clinical_context = :clinical_context,
             updated_at = NOW() 
         WHERE id = :id
     ');
     
     $vitalSigns = isset($input['vitalSigns']) ? json_encode($input['vitalSigns']) : ($existing['vital_signs'] ?? null);
+    $clinicalContext = isset($input['clinicalContext']) && is_array($input['clinicalContext'])
+        ? json_encode($input['clinicalContext'], JSON_UNESCAPED_UNICODE)
+        : ($existing['clinical_context'] ?? null);
     
     $stmt->execute([
         ':visit_date' => $input['visitDate'] ?? $existing['visit_date'],
@@ -54,6 +58,7 @@ try {
         ':pe' => $input['physicalExamination'] ?? $existing['physical_examination'],
         ':diagnosis' => $input['diagnosis'] ?? $existing['diagnosis'],
         ':notes' => $input['notes'] ?? $existing['notes'],
+        ':clinical_context' => $clinicalContext,
         ':id' => $id,
     ]);
     

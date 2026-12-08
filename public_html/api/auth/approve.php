@@ -39,6 +39,15 @@ try {
     );
     $update->execute([':approved_by'=>(int)$admin['id'],':role'=>$role,':id'=>$targetUserId]);
     if ($update->rowCount() !== 1) errorResponse('Approval did not persist.',500);
+    $roleRow=$db->prepare('SELECT id FROM admin_roles WHERE slug=:slug LIMIT 1');
+    $roleRow->execute([':slug'=>$role]);
+    $roleId=(int)$roleRow->fetchColumn();
+    if($roleId>0){
+        $db->prepare('DELETE FROM user_roles WHERE user_id=:user_id')
+            ->execute([':user_id'=>$targetUserId]);
+        $db->prepare('INSERT IGNORE INTO user_roles (user_id,role_id,assigned_by) VALUES (:user_id,:role_id,:assigned_by)')
+            ->execute([':user_id'=>$targetUserId,':role_id'=>$roleId,':assigned_by'=>(int)$admin['id']]);
+    }
 
     logAudit((int)$admin['id'],null,'approve','user',$targetUserId,
         ['registration_status'=>$target['registration_status'],'role'=>$target['role']],

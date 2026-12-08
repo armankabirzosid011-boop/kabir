@@ -16,6 +16,16 @@ try {
     foreach (['created_by','updated_by','deleted_at','archived_at','status','homepage_visible','is_featured','display_order','presentation_level'] as $key) {
         unset($doctor[$key]);
     }
+    $chambers = $db->prepare(
+        "SELECT id,name_en,name_bn,address_en,address_bn,phone,emergency_phone,
+                visiting_days,opens_at,closes_at,latitude,longitude,google_maps_url,
+                appointment_instructions,appointment_instructions_bn
+         FROM doctor_chambers
+         WHERE doctor_profile_id=:doctor_id AND is_active=1
+         ORDER BY display_order ASC, id ASC"
+    );
+    $chambers->execute([':doctor_id' => (int) $doctor['id']]);
+    $doctor['chambers'] = $chambers->fetchAll(PDO::FETCH_ASSOC);
     if (!empty($doctor['doctor_key'])) {
         $cv = $db->prepare("SELECT id,pdf_path,is_published,is_visible FROM doctor_cvs WHERE doctor_key=:key");
         $cv->execute([':key' => $doctor['doctor_key']]);

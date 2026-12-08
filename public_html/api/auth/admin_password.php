@@ -79,20 +79,48 @@ try {
         }
     }
 
-    $rotate = $db->prepare("UPDATE {$sessionTable} SET token = :new_token, expires_at = :expires_at WHERE token = :old_token AND " . ($sessionType === 'admin_content' ? 'admin_id' : 'user_id') . ' = :account_id');
+    $newTokenHash = hash('sha256', $newToken);
+    $rotate = $db->prepare("UPDATE {$sessionTable} SET token = :new_token_hash, token_hash = :new_token_hash, expires_at = :expires_at WHERE (token = :old_token OR token_hash = :old_token_hash) AND " . ($sessionType === 'admin_content' ? 'admin_id' : 'user_id') . ' = :account_id');
     $rotate->execute([
-        ':new_token' => $newToken,
-        ':expires_at' => $expiresAt,
+        ':new_token_hash' => $newTokenHash,
+        ':old_token_hash' => hash('sha256', $token),
         ':old_token' => $token,
+        ':expires_at' => $expiresAt,
         ':account_id' => $accountId,
     ]);
     if ($rotate->rowCount() !== 1) {
         $db->rollBack();
         errorResponse('Session expired. Please log in again.', 401);
     }
+    $db->prepare('
+        UPDATE auth_sessions
+        SET token_hash = :new_token_hash, expires_at = :expires_at, last_activity = NOW()
+        WHERE account_type = :account_type
+          AND account_id = :account_id
+          AND token_hash = :old_token_hash
+          AND revoked_at IS NULL
+    ')->execute([
+        ':new_token_hash' => $newTokenHash,
+        ':expires_at' => $expiresAt,
+        ':account_type' => $sessionType === 'admin_content' ? 'admin_content' : 'user',
+        ':account_id' => $accountId,
+        ':old_token_hash' => hash('sha256', $token),
+    ]);
 
-    $revokeOthers = $db->prepare("DELETE FROM {$sessionTable} WHERE " . ($sessionType === 'admin_content' ? 'admin_id' : 'user_id') . ' = :account_id AND token <> :token');
-    $revokeOthers->execute([':account_id' => $accountId, ':token' => $newToken]);
+    $revokeOthers = $db->prepare("DELETE FROM {$sessionTable} WHERE " . ($sessionType === 'admin_content' ? 'admin_id' : 'user_id') . ' = :account_id AND COALESCE(token_hash, token) <> :token_hash');
+    $revokeOthers->execute([':account_id' => $accountId, ':token_hash' => $newTokenHash]);
+    $db->prepare('
+        UPDATE auth_sessions
+        SET revoked_at = NOW()
+        WHERE account_type = :account_type
+          AND account_id = :account_id
+          AND token_hash <> :token_hash
+          AND revoked_at IS NULL
+    ')->execute([
+        ':account_type' => $sessionType === 'admin_content' ? 'admin_content' : 'user',
+        ':account_id' => $accountId,
+        ':token_hash' => $newTokenHash,
+    ]);
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_regenerate_id(true);
     }

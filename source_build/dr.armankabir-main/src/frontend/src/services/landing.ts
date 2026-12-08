@@ -77,6 +77,8 @@ export interface HeroSection {
   cta1LabelBn: string;
   cta2Label: string;
   cta2LabelBn: string;
+  cta1Destination?: string;
+  cta2Destination?: string;
   backgroundType?: "gradient"|"image"|"image_gradient";
   primaryColor?: string;
   secondaryColor?: string;

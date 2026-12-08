@@ -75,6 +75,10 @@ function isSessionUnavailable(error: unknown): boolean {
 }
 
 export const authService = {
+  /** Revoke every active session for the authenticated account. */
+  async logoutAll(): Promise<void> {
+    await post('/auth/logout-all.php', {});
+  },
   /** Verify current PHP session and return doctor account */
   async verifySession(): Promise<DoctorAccount | null> {
     try {

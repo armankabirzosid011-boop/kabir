@@ -120,6 +120,47 @@ class MigrationRunner {
         } else {
             $this->connect_database();
         }
+        $this->ensure_migration_tracking();
+    }
+
+    private function ensure_migration_tracking() {
+        $this->pdo->exec("
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                migration_key VARCHAR(191) NOT NULL,
+                description VARCHAR(255) NULL,
+                status VARCHAR(32) NOT NULL DEFAULT 'applied',
+                started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                completed_at DATETIME NULL,
+                error_message TEXT NULL,
+                PRIMARY KEY (id),
+                UNIQUE KEY uq_schema_migrations_key (migration_key),
+                KEY idx_schema_migrations_status (status)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+    }
+
+    private function record_migration($step_id, $description, $status, $error = null) {
+        if ($this->dry_run) return;
+
+        $stmt = $this->pdo->prepare("
+            INSERT INTO schema_migrations
+                (migration_key, description, status, completed_at, error_message)
+            VALUES
+                (:migration_key, :description, :status, :completed_at, :error_message)
+            ON DUPLICATE KEY UPDATE
+                description = VALUES(description),
+                status = VALUES(status),
+                completed_at = VALUES(completed_at),
+                error_message = VALUES(error_message)
+        ");
+        $stmt->execute([
+            ':migration_key' => $step_id,
+            ':description' => $description,
+            ':status' => $status,
+            ':completed_at' => $status === 'applied' ? date('Y-m-d H:i:s') : null,
+            ':error_message' => $error,
+        ]);
     }
 
     private function connect_database() {
@@ -209,6 +250,11 @@ class MigrationRunner {
                 $this->pdo->commit();
             }
             
+            $this->record_migration(
+                $step_id,
+                $step_config['description'] ?? null,
+                'applied'
+            );
             $this->results[$step_id] = $result;
             log_message('INFO', "✓ $step_id: {$result['count']} records migrated");
             
@@ -221,6 +267,12 @@ class MigrationRunner {
             $error_msg = "✗ $step_id failed: " . $e->getMessage();
             log_message('ERROR', $error_msg);
             $this->errors[$step_id] = $e->getMessage();
+            $this->record_migration(
+                $step_id,
+                $step_config['description'] ?? null,
+                'failed',
+                $e->getMessage()
+            );
             
             throw $e;
         }

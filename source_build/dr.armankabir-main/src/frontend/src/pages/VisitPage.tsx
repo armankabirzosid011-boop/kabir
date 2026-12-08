@@ -5,10 +5,11 @@
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ArrowLeft, Save } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import VisitForm from "../components/VisitForm";
-import { useCreateVisit, useGetPatient } from "../hooks/useQueries";
+import UpgradedPrescriptionEMR from "../components/UpgradedPrescriptionEMR";
+import { useCreateVisit, useCreatePrescription, useGetPatient } from "../hooks/useQueries";
 
 function getPatientIdFromUrl(): number | null {
   // Try path param /Visit/<id>
@@ -18,7 +19,7 @@ function getPatientIdFromUrl(): number | null {
     try {
       const raw = pathParts[visitIdx + 1];
       const cleaned = raw.replace(/[^0-9]/g, "");
-      if (cleaned) return BigInt(cleaned);
+      if (cleaned) return Number(cleaned);
     } catch {}
   }
   // Try ?id=<id>
@@ -29,7 +30,7 @@ function getPatientIdFromUrl(): number | null {
       const s = String(id);
       const raw = s.startsWith("__number__") ? s.slice(10) : s;
       const cleaned = raw.replace(/[^0-9]/g, "");
-      if (cleaned) return BigInt(cleaned);
+      if (cleaned) return Number(cleaned);
     } catch {}
   }
   return null;
@@ -39,8 +40,12 @@ export default function VisitPage() {
   const patientId = getPatientIdFromUrl();
   const formRef = useRef<HTMLFormElement | null>(null);
 
-  const { data: patient, isLoading } = useGetPatient(patientId ?? 0n);
+  const { data: patient, isLoading } = useGetPatient(patientId ?? null);
   const createVisitMutation = useCreateVisit();
+  const createPrescriptionMutation = useCreatePrescription();
+  const [savedVisitId, setSavedVisitId] = useState<number | null>(null);
+  const [savedVisitContext, setSavedVisitContext] = useState<Record<string, unknown>>();
+  const [showPrescription, setShowPrescription] = useState(false);
 
   const handleBack = () => {
     if (patientId) {
@@ -162,11 +167,14 @@ export default function VisitPage() {
           }
           patientType={isPatientAdmitted ? "admitted" : "outdoor"}
           formRef={formRef}
+          savedVisitId={savedVisitId}
+          onOpenPrescription={(visitId) => setShowPrescription(true)}
           onSubmit={(data) => {
             createVisitMutation.mutate(data, {
-              onSuccess: () => {
+              onSuccess: (savedVisit) => {
+                setSavedVisitId(savedVisit.id);
+                setSavedVisitContext(data.clinicalContext);
                 toast.success("Visit saved successfully");
-                handleBack();
               },
               onError: () => toast.error("Failed to save visit"),
             });
@@ -175,6 +183,43 @@ export default function VisitPage() {
           isLoading={createVisitMutation.isPending}
         />
       </main>
+      {showPrescription && savedVisitId && patientId && (
+        <UpgradedPrescriptionEMR
+          patientId={patientId}
+          visitId={savedVisitId}
+          patientName={patient?.fullName ?? ""}
+          patientAge={undefined}
+          patientGender={patient?.gender ?? ""}
+          patientAddress={patient?.address ?? ""}
+          patientAllergies={patient?.allergies ?? []}
+          initialDiagnosis={typeof savedVisitContext?.diagnosis === "string"
+            ? savedVisitContext.diagnosis
+            : undefined}
+          visitExtendedData={savedVisitContext}
+          forceVisitData
+          onSubmit={(data) => {
+            createPrescriptionMutation.mutate({
+              patientId: data.patientId,
+              visitId: data.visitId,
+              prescriptionDate: typeof data.prescriptionDate === "number"
+                ? new Date(Number(data.prescriptionDate) / 1000000).toISOString().slice(0, 10)
+                : undefined,
+              diagnosis: data.diagnosis,
+              medications: data.medications,
+              notes: data.notes,
+              status: "draft",
+              sourceType: "opd",
+            }, {
+              onSuccess: () => {
+                toast.success("Prescription draft saved");
+                setShowPrescription(false);
+              },
+              onError: () => toast.error("Failed to save prescription"),
+            });
+          }}
+          onCancel={() => setShowPrescription(false)}
+        />
+      )}
     </div>
   );
 }

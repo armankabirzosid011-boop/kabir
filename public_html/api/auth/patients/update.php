@@ -136,11 +136,33 @@ try {
 
         $currentToken = $isPatient ? getBearerToken() : null;
         if ($currentToken !== null) {
-            $stmt = $db->prepare('DELETE FROM patient_sessions WHERE patient_login_id = :id AND token <> :token');
-            $stmt->execute([':id' => $loginRecord['id'], ':token' => $currentToken]);
+            $currentTokenHash = hash('sha256', $currentToken);
+            $stmt = $db->prepare('DELETE FROM patient_sessions WHERE patient_login_id = :id AND COALESCE(token_hash, token) <> :token_hash');
+            $stmt->execute([':id' => $loginRecord['id'], ':token_hash' => $currentTokenHash]);
         } else {
             $stmt = $db->prepare('DELETE FROM patient_sessions WHERE patient_login_id = :id');
             $stmt->execute([':id' => $loginRecord['id']]);
+        }
+        if ($isPatient && isset($currentToken) && $currentToken !== null) {
+            $db->prepare('
+                UPDATE auth_sessions
+                SET revoked_at = NOW()
+                WHERE account_type = \'patient\'
+                  AND account_id = :id
+                  AND token_hash <> :token_hash
+                  AND revoked_at IS NULL
+            ')->execute([
+                ':id' => $loginRecord['id'],
+                ':token_hash' => hash('sha256', $currentToken),
+            ]);
+        } else {
+            $db->prepare('
+                UPDATE auth_sessions
+                SET revoked_at = NOW()
+                WHERE account_type = \'patient\'
+                  AND account_id = :id
+                  AND revoked_at IS NULL
+            ')->execute([':id' => $loginRecord['id']]);
         }
     }
     

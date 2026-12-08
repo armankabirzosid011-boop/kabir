@@ -19,6 +19,8 @@ function defaultFrontPageConfig(): array
             'cta1LabelBn' => 'অ্যাপয়েন্টমেন্ট নিন',
             'cta2Label' => 'Emergency',
             'cta2LabelBn' => 'জরুরি যোগাযোগ',
+            'cta1Destination' => '#appointments',
+            'cta2Destination' => '#emergency',
             'backgroundType' => 'gradient',
             'primaryColor' => '#1d4ed8',
             'secondaryColor' => '#0d9488',

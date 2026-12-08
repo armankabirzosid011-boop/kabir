@@ -18,6 +18,7 @@ import MedicalVideoLibrary from "@/components/MedicalVideoLibrary";
 import PrescriptionPDFManager from "@/components/PrescriptionPDFManager";
 import TestimonialsSection from "@/components/TestimonialsSection";
 import HeroPresentation from "@/components/HeroPresentation";
+import { useLanguage } from "@/i18n/LanguageProvider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -470,7 +471,7 @@ function ClassroomContent({
             <X className="w-4 h-4" />
           </button>
         )}
-      </div>
+        </div>
 
       {/* Content Tabs */}
       <Tabs
@@ -3044,6 +3045,7 @@ export default function LandingPage({
   isAdmin,
   adminLogout,
 }: LandingPageProps) {
+  const { language } = useLanguage();
   const { getContent, updateField, updateChambers } = useDoctorContent();
   const {
     config: siteConfig,
@@ -3062,6 +3064,7 @@ export default function LandingPage({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [emergencyOpen, setEmergencyOpen] = useState(false);
   const [publishedDoctors, setPublishedDoctors] = useState<DoctorProfile[]>([]);
+  const [publishedDoctorsError, setPublishedDoctorsError] = useState("");
   const [editProfileKey, setEditProfileKey] = useState<DoctorKey | null>(null);
   type ChamberForm = {
     id: string;
@@ -3201,10 +3204,45 @@ export default function LandingPage({
   useEffect(() => {
     let active = true;
     doctorProfileService.publicList()
-      .then((result) => { if (active) setPublishedDoctors(result.doctors); })
-      .catch(() => { if (active) setPublishedDoctors([]); });
+      .then((result) => {
+        if (active) {
+          setPublishedDoctorsError("");
+          setPublishedDoctors(result.doctors);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setPublishedDoctors([]);
+          setPublishedDoctorsError(error instanceof Error ? error.message : "Could not load doctor profiles.");
+        }
+      });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.location.pathname === "/Appointments") {
+      window.requestAnimationFrame(() => {
+        document.getElementById("appointments")?.scrollIntoView({ behavior: "smooth" });
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || publishedDoctors.length === 0) return;
+    const doctorParam = new URLSearchParams(window.location.search).get("doctor");
+    if (!doctorParam) return;
+    const selected = publishedDoctors.find((profile) =>
+      String(profile.id ?? "") === doctorParam ||
+      profile.slug === doctorParam ||
+      profile.doctor_key === doctorParam
+    );
+    if (!selected) return;
+    setChamberForm((current) => ({
+      ...current,
+      doctor: selected.name,
+    }));
+  }, [publishedDoctors]);
 
   const navLinks = [
     { label: "Home", id: "home" },
@@ -3348,14 +3386,19 @@ export default function LandingPage({
       <header className="sticky top-0 z-50 bg-background/95 backdrop-blur border-b border-border shadow-sm">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
           {/* Logo */}
-          <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => scrollTo("home")}
+            className="flex items-center gap-2.5 text-left"
+            aria-label="Return to homepage"
+          >
             <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center">
               <Stethoscope className="w-5 h-5 text-primary-foreground" />
             </div>
             <span className="font-display font-bold text-foreground text-sm sm:text-base leading-tight">
               Dr. Arman Kabir&apos;s Care
             </span>
-          </div>
+          </button>
 
           {/* Desktop nav */}
           <nav className="hidden md:flex items-center gap-1">
@@ -3536,10 +3579,20 @@ export default function LandingPage({
       </header>
 
       {/* ── Hero Section ─────────────────────────────────────────── */}
+      <HeroPresentation
+        hero={siteConfig.heroSection}
+        onEmergency={() => setEmergencyOpen(true)}
+        trustBadges={heroTrustBadges.map((badge) => ({
+          label: badge.label,
+          labelBn: badge.labelBn,
+          icon: badge.icon,
+        }))}
+        language={language}
+      />
       <section
         className="relative overflow-hidden"
         style={{
-          display: siteConfig.heroSection.published === false ? "none" : undefined,
+          display: "none",
           background: siteConfig.heroSection.backgroundType === "image"
             ? `${siteConfig.heroSection.backgroundImage ? `url("${siteConfig.heroSection.backgroundImage}")` : ""}, ${siteConfig.heroSection.fallbackColor || "#1d4ed8"}`
             : `linear-gradient(${siteConfig.heroSection.gradientDirection === "horizontal" ? "90deg" : siteConfig.heroSection.gradientDirection === "vertical" ? "180deg" : "135deg"}, ${siteConfig.heroSection.primaryColor || "#1d4ed8"} 0%, ${siteConfig.heroSection.secondaryColor || "#0d9488"} 100%)`,
@@ -3635,11 +3688,7 @@ export default function LandingPage({
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
               <button
                 type="button"
-                onClick={() =>
-                  {
-                    window.location.href = "/Appointments";
-                  }
-                }
+                onClick={() => scrollTo("appointments")}
                 className="inline-flex items-center justify-center gap-2 bg-white text-blue-700 font-bold px-8 py-3.5 rounded-xl text-lg shadow-lg hover:shadow-xl hover:bg-blue-50 transition-all"
                 data-ocid="hero.book_appointment.primary_button"
               >
@@ -3721,13 +3770,20 @@ export default function LandingPage({
           </motion.div>
 
           {/* Doctor Profile Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {(publishedDoctors.length > 0
-              ? publishedDoctors.map((profile) => ({
+          {publishedDoctorsError ? (
+            <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-sm text-red-700">
+              {publishedDoctorsError}
+            </div>
+          ) : publishedDoctors.length === 0 ? (
+            <div className="rounded-xl border p-8 text-center text-muted-foreground">
+              No published doctor profiles are available.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {publishedDoctors.map((profile) => ({
                 key: profile.doctor_key || profile.slug,
                 profile,
                 doc: {
-                  ...allDocs[(profile.doctor_key === "samia" ? "samia" : "arman") as "arman" | "samia"],
                   name: profile.name,
                   degree: profile.short_qualifications || profile.designation || "",
                   specialization: profile.specialty || "",
@@ -3736,14 +3792,9 @@ export default function LandingPage({
                   email: "",
                   photo: profile.photograph_url || null,
                   slug: profile.slug,
+                  posts: [],
                 },
-              }))
-              : (["arman", "samia"] as const).map((key) => ({
-                key,
-                profile: null,
-                doc: { ...allDocs[key], slug: key === "samia" ? "dr-samia-shikder" : "dr-arman-kabir" },
-              }))
-            ).map(({ key, profile, doc }, idx) => {
+              })).map(({ key, profile, doc }, idx) => {
               const initials = doc.name
                 .split(" ")
                 .slice(1, 3)
@@ -3828,7 +3879,7 @@ export default function LandingPage({
                         <button
                           type="button"
                           onClick={() =>
-                            window.location.href = `/Appointments?doctor=${encodeURIComponent(String(key))}`
+                            window.location.href = `/Appointments?doctor=${encodeURIComponent(String(profile?.id ?? key))}`
                           }
                           className={`flex-1 text-center py-2 rounded-lg text-sm font-semibold ${accentColor} transition-opacity hover:opacity-90`}
                         >
@@ -3865,14 +3916,22 @@ export default function LandingPage({
                                 onChange={(e) => {
                                   const file = e.target.files?.[0];
                                   if (!file) return;
-                                  const reader = new FileReader();
-                                  reader.onload = (ev) => {
-                                    const photo = ev.target?.result;
-                                    if (typeof photo !== "string") return;
-                                    updateField(key, "photo", photo);
-                                    toast.success("Photo updated");
-                                  };
-                                  reader.readAsDataURL(file);
+                                  void doctorProfileService.uploadPhoto(file)
+                                    .then((result) => doctorProfileService.save({
+                                      id: profile?.id,
+                                      name: profile?.name,
+                                      photograph_url: result.url,
+                                    }).then(() => {
+                                      setPublishedDoctors((current) =>
+                                        current.map((item) =>
+                                          item.id === profile?.id
+                                            ? { ...item, photograph_url: result.url }
+                                            : item
+                                        )
+                                      );
+                                      toast.success("Photo updated");
+                                    }))
+                                    .catch((error) => toast.error(error instanceof Error ? error.message : "Photo upload failed"));
                                 }}
                               />
                             </label>
@@ -3884,7 +3943,8 @@ export default function LandingPage({
                 </motion.div>
               );
             })}
-          </div>
+            </div>
+          )}
         </div>
       </section>
 

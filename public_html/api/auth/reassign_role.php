@@ -32,7 +32,8 @@ $allowedRoles = [
     'consultant_doctor', 'medical_officer', 'intern_doctor',
     'nurse', 'staff', 'reception', 'doctor',
     'assistant_registrar', 'registrar',
-    'assistant_professor', 'associate_professor', 'professor'
+    'assistant_professor', 'associate_professor', 'professor',
+    'pharmacist', 'laboratory_staff', 'accountant'
 ];
 if (!in_array($newRole, $allowedRoles)) {
     errorResponse('Invalid role', 400);
@@ -58,6 +59,19 @@ try {
         ':role' => $newRole,
         ':id' => $targetUserId,
     ]);
+    $roleRow = $db->prepare('SELECT id FROM admin_roles WHERE slug=:slug LIMIT 1');
+    $roleRow->execute([':slug'=>$newRole]);
+    $roleId = (int)$roleRow->fetchColumn();
+    if ($roleId > 0) {
+        $db->prepare('DELETE FROM user_roles WHERE user_id=:user_id')
+            ->execute([':user_id'=>$targetUserId]);
+        $db->prepare('INSERT IGNORE INTO user_roles (user_id,role_id,assigned_by) VALUES (:user_id,:role_id,:assigned_by)')
+            ->execute([
+                ':user_id'=>$targetUserId,
+                ':role_id'=>$roleId,
+                ':assigned_by'=>(int)$user['id'],
+            ]);
+    }
     
     // Log audit
     logAudit($user['id'], null, 'update', 'user', $targetUserId,

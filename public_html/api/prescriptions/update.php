@@ -29,6 +29,14 @@ try {
     $existing = $stmt->fetch();
     if (!$existing) errorResponse('Prescription not found', 404);
     requirePatientScope($user, (int) $existing['patient_id']);
+    if (isset($input['visitId']) && (int) $input['visitId'] > 0) {
+        $visitStmt = $db->prepare('SELECT patient_id FROM visits WHERE id = :visit_id');
+        $visitStmt->execute([':visit_id' => (int) $input['visitId']]);
+        $visitRow = $visitStmt->fetch();
+        if (!$visitRow || (int) $visitRow['patient_id'] !== (int) $existing['patient_id']) {
+            errorResponse('Visit does not belong to the prescription patient.', 409);
+        }
+    }
 
     $status = (string) ($existing['status'] ?? 'issued');
     if (!in_array($status, ['draft', 'pending_approval', 'changes_requested'], true)) {

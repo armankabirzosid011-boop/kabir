@@ -78,6 +78,13 @@ export interface UpdatePrescriptionData extends Partial<CreatePrescriptionData> 
 }
 
 export const prescriptionService = {
+  /** Load the server-derived clinical context for a saved visit */
+  async getVisitContext(visitId: number): Promise<Record<string, any>> {
+    return get<Record<string, any>>('/visits/prescription-context.php', {
+      visit_id: String(visitId),
+    });
+  },
+
   /** Get all prescriptions for a patient */
   async getByPatient(patientId: number): Promise<Prescription[]> {
     const result = await get<Record<string, any>[] | { items: Record<string, any>[] }>(

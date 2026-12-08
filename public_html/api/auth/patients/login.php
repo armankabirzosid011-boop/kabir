@@ -28,12 +28,7 @@ try {
         session_regenerate_id(true);
     }
 
-    $token = bin2hex(random_bytes(64));
-    $expires = date('Y-m-d H:i:s', time() + SESSION_LIFETIME);
-    $db->prepare('INSERT INTO patient_sessions (patient_login_id, token, ip_address, user_agent, expires_at) VALUES (:id, :token, :ip, :agent, :expires)')->execute([
-        ':id' => $patient['id'], ':token' => $token, ':ip' => $_SERVER['REMOTE_ADDR'] ?? null,
-        ':agent' => $_SERVER['HTTP_USER_AGENT'] ?? null, ':expires' => $expires,
-    ]);
+    $token = createPatientSession((int) $patient['id']);
     setcookie('session_token', $token, [
         'expires' => time() + SESSION_LIFETIME, 'path' => '/',
         'secure' => isSecureCookieRequest(), 'httponly' => true, 'samesite' => 'Lax',

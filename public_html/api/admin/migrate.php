@@ -19,6 +19,14 @@ try {
     foreach ($statements as $statement) {
         if ($statement !== '') $db->exec($statement);
     }
+    $chamberSqlFile = __DIR__ . '/../doctor-profiles/002_chambers.sql';
+    $chamberSql = file_get_contents($chamberSqlFile);
+    if (!is_string($chamberSql) || trim($chamberSql) === '') {
+        throw new RuntimeException('Doctor chamber migration file is unavailable.');
+    }
+    foreach (array_filter(array_map('trim', preg_split('/;\s*(?:\r?\n|$)/', $chamberSql) ?: [])) as $statement) {
+        if ($statement !== '') $db->exec($statement);
+    }
 
     $navigationSqlFile = __DIR__ . '/../navigation/001_create_navigation.sql';
     $navigationSql = file_get_contents($navigationSqlFile);

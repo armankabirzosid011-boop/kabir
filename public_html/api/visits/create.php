@@ -34,11 +34,14 @@ try {
     $db = Database::getInstance();
     
     $stmt = $db->prepare('
-        INSERT INTO visits (patient_id, visit_type, visit_date, chief_complaint, vital_signs, history_of_present_illness, physical_examination, diagnosis, notes, created_by)
-        VALUES (:patient_id, :visit_type, :visit_date, :chief_complaint, :vital_signs, :hpI, :pe, :diagnosis, :notes, :created_by)
+        INSERT INTO visits (patient_id, visit_type, visit_date, chief_complaint, vital_signs, history_of_present_illness, physical_examination, diagnosis, notes, clinical_context, created_by)
+        VALUES (:patient_id, :visit_type, :visit_date, :chief_complaint, :vital_signs, :hpI, :pe, :diagnosis, :notes, :clinical_context, :created_by)
     ');
     
     $vitalSigns = isset($input['vitalSigns']) ? json_encode($input['vitalSigns']) : null;
+    $clinicalContext = isset($input['clinicalContext']) && is_array($input['clinicalContext'])
+        ? json_encode($input['clinicalContext'], JSON_UNESCAPED_UNICODE)
+        : null;
     
     $stmt->execute([
         ':patient_id' => $patientId,
@@ -50,6 +53,7 @@ try {
         ':pe' => $input['physicalExamination'] ?? null,
         ':diagnosis' => $input['diagnosis'] ?? null,
         ':notes' => $input['notes'] ?? null,
+        ':clinical_context' => $clinicalContext,
         ':created_by' => $user['id'],
     ]);
     

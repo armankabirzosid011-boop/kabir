@@ -44,6 +44,7 @@ export interface CreateVisitData {
   diagnosis?: string | null;
   notes?: string | null;
   visitType?: string;
+  clinicalContext?: Record<string, any> | null;
 }
 
 export interface UpdateVisitData extends Partial<CreateVisitData> {
@@ -80,6 +81,7 @@ export const visitService = {
       diagnosis: data.diagnosis || null,
       notes: data.notes || null,
       visitType: data.visitType ?? 'outpatient',
+      clinicalContext: data.clinicalContext ?? null,
     };
     const result = await post<Record<string, any>>('/visits/create.php', payload);
     return mapFromApi<Visit>(result, visitMapping, visitTransforms)!;
@@ -99,6 +101,7 @@ export const visitService = {
     if (data.diagnosis !== undefined) payload.diagnosis = data.diagnosis;
     if (data.notes !== undefined) payload.notes = data.notes;
     if (data.visitType !== undefined) payload.visitType = data.visitType;
+    if (data.clinicalContext !== undefined) payload.clinicalContext = data.clinicalContext;
     const result = await post<Record<string, any>>('/visits/update.php', payload);
     return mapFromApi<Visit>(result, visitMapping, visitTransforms)!;
   },

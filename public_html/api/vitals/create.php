@@ -87,7 +87,7 @@ try {
         VALUES (
             :patient_id, :visit_id, :bp_sys, :bp_dia,
             :pulse, :temp, :spo2, :rr, :weight, :height,
-            :recorded_by, :recorded_at, :admission_id, 'valid', :idempotency_key
+            :recorded_by, :recorded_at, :admission_id, :status, :idempotency_key
         )
     ');
     $stmt->execute([
@@ -104,6 +104,7 @@ try {
         ':recorded_by' => $user['id'],
         ':recorded_at' => $recordedAt,
         ':admission_id' => $admissionId,
+        ':status' => 'valid',
         ':idempotency_key' => $idempotencyKey ?: null,
     ]);
     
