@@ -21,6 +21,16 @@ function doctorIdentityTableColumnExists(PDO $db, string $table, string $column)
     return (int) $stmt->fetchColumn() > 0;
 }
 
+function doctorIdentityTableExists(PDO $db, string $table): bool
+{
+    $stmt = $db->prepare(
+        'SELECT COUNT(*) FROM information_schema.TABLES '
+        . 'WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=:table_name'
+    );
+    $stmt->execute([':table_name' => $table]);
+    return (int) $stmt->fetchColumn() > 0;
+}
+
 function doctorIdentityProfileColumnExists(PDO $db): bool
 {
     return doctorIdentityTableColumnExists($db, 'doctor_profiles', 'user_id');

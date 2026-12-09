@@ -33,6 +33,7 @@ import {
 import { useEmailAuth } from "../../hooks/useEmailAuth";
 import type { Patient, VitalSigns } from "../../types";
 import { storage } from "../../lib/storageAdapter";
+import { appointmentService } from "../../services/appointments";
 
 interface LocalPatient extends Patient {
   registerNumber?: string;
@@ -175,26 +176,7 @@ function getRecentPrescriptions() {
 }
 
 function loadTodayOpdQueue(): OpdQueueItem[] {
-  const today = new Date().toISOString().split("T")[0];
-  try {
-    const all = JSON.parse(
-      storage.getItem("medicare_appointments") || "[]",
-    ) as Array<Record<string, unknown>>;
-    return all
-      .filter((a) => {
-        const date = String(a.preferredDate ?? a.createdAt ?? "");
-        return date.startsWith(today);
-      })
-      .map((a, idx) => ({
-        id: String(a.id ?? idx),
-        patientName: String(a.patientName ?? "Unknown"),
-        serialNumber: idx + 1,
-        preferredTime: String(a.preferredTime ?? ""),
-        status: String(a.status ?? "pending"),
-      }));
-  } catch {
-    return [];
-  }
+  return [];
 }
 
 function loadAdmittedNeedingReview(
@@ -355,7 +337,37 @@ export default function ConsultantDashboard({ roleTitle = "Consultant Doctor" }:
   );
 
   // Action center state
-  const [opdQueue] = useState<OpdQueueItem[]>(() => loadTodayOpdQueue());
+  const [opdQueue, setOpdQueue] = useState<OpdQueueItem[]>([]);
+  const [opdQueueLoading, setOpdQueueLoading] = useState(true);
+  const [opdQueueError, setOpdQueueError] = useState<string | null>(null);
+  const [opdQueueRefresh, setOpdQueueRefresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const today = new Date().toISOString().split("T")[0];
+    setOpdQueueLoading(true);
+    setOpdQueueError(null);
+    void appointmentService.getAll({ limit: 200, date: today })
+      .then((rows) => {
+        if (!active) return;
+        setOpdQueue(rows.map((row, index) => ({
+          id: String(row.id),
+          patientName: row.patientName ?? "Unknown",
+          serialNumber: row.serialNumber ?? index + 1,
+          preferredTime: row.appointmentTime ?? "",
+          status: row.status,
+        })));
+        setOpdQueueError(null);
+      })
+      .catch((error) => {
+        if (active) {
+          setOpdQueueError(error instanceof Error ? error.message : "Could not load today's appointments.");
+        }
+      })
+      .finally(() => {
+        if (active) setOpdQueueLoading(false);
+      });
+    return () => { active = false; };
+  }, [opdQueueRefresh]);
   const [reviewNeeded] = useState(() =>
     loadAdmittedNeedingReview(admittedPatients),
   );
@@ -684,13 +696,20 @@ export default function ConsultantDashboard({ roleTitle = "Consultant Doctor" }:
                 Today's OPD Queue
               </h2>
               <Badge className="ml-auto bg-emerald-100 text-emerald-800 border-emerald-200 text-xs">
-                {opdQueue.length}
+                {opdQueueError ? "—" : opdQueue.length}
               </Badge>
             </div>
           </CardHeader>
           <CardContent className="px-5 pb-4">
-            {loading ? (
+            {opdQueueLoading ? (
               <ActionSkeleton />
+            ) : opdQueueError ? (
+              <div className="flex flex-col items-center py-6 text-center gap-2" role="alert">
+                <p className="text-sm text-red-700">{opdQueueError}</p>
+                <Button size="sm" variant="outline" onClick={() => setOpdQueueRefresh((value) => value + 1)}>
+                  Retry
+                </Button>
+              </div>
             ) : opdQueue.length === 0 ? (
               <div
                 className="flex flex-col items-center py-6 text-muted-foreground gap-2"

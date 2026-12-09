@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeDoctorProfile } from "./doctorProfiles";
+import { findDoctorProfileById, normalizeDoctorProfile } from "./doctorProfiles";
 
 describe("central doctor identity contract", () => {
 	it("uses doctor_id as the permanent identity while preserving profile fields", () => {
@@ -60,5 +60,18 @@ describe("central doctor identity contract", () => {
 
 		expect(first.doctor_id).not.toBe(second.doctor_id);
 		expect(first.display_name).toBe(second.display_name);
+		expect(findDoctorProfileById([first, second], "11")?.doctor_id).toBe(11);
+		expect(findDoctorProfileById([first, second], "Dr. Same Name")).toBeNull();
+	});
+
+	it("rejects invalid doctor profile selections", () => {
+		const profile = normalizeDoctorProfile({
+			id: 10,
+			slug: "doctor-one",
+			name: "Dr. Example",
+		});
+
+		expect(findDoctorProfileById([profile], "0")).toBeNull();
+		expect(findDoctorProfileById([profile], "not-a-profile-id")).toBeNull();
 	});
 });

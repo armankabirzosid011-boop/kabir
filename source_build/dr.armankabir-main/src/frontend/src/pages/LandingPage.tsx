@@ -3135,7 +3135,7 @@ export default function LandingPage({
     if (
       !chamberForm.patientName.trim() ||
       !chamberForm.phone.trim() ||
-      !chamberForm.doctor ||
+      !chamberForm.doctorProfileId ||
       !chamberForm.date
     ) {
       toast.error("Please fill in all required fields.");
@@ -3177,30 +3177,7 @@ export default function LandingPage({
       toast.error("Please fill in all required fields.");
       return;
     }
-    setAdmitSubmitting(true);
-    try {
-      await appointmentService.submitPublicRequest({
-        bookingType: "admitted",
-        patientName: admitForm.patientName.trim(),
-        patientPhone: admitForm.phone.trim(),
-        doctor: admitForm.doctor,
-        appointmentDate: admitForm.admissionDate,
-        hospitalName: admitForm.hospitalName.trim(),
-        bedWardNumber: admitForm.bedWardNumber.trim(),
-        admissionReason: admitForm.admissionReason.trim(),
-        referringDoctor: admitForm.referringDoctor.trim(),
-      });
-      setAdmitSubmitted(true);
-      toast.success("Hospital admission request submitted!");
-    } catch (error) {
-			toast.error(
-				error instanceof Error
-					? error.message
-					: "Could not submit your request.",
-			);
-    } finally {
-      setAdmitSubmitting(false);
-    }
+    toast.error("Hospital admission requests must use the staff admission workflow.");
   };
 
   useEffect(() => {
@@ -4979,13 +4956,19 @@ export default function LandingPage({
 															</span>
                             </Label>
                             <Select
-                              value={chamberForm.doctor}
+                              value={chamberForm.doctorProfileId ? String(chamberForm.doctorProfileId) : ""}
                               onValueChange={(v) =>
-                                setChamberForm((f) => ({
-                                  ...f,
-                                  doctor: v,
-                                  chamber: "",
-                                }))
+                                setChamberForm((f) => {
+                                  const selected = publishedDoctors.find(
+                                    (profile) => String(profile.doctor_id ?? profile.id) === v,
+                                  );
+                                  return {
+                                    ...f,
+                                    doctor: selected?.name ?? "",
+                                    doctorProfileId: selected ? Number(selected.doctor_id ?? selected.id) : null,
+                                    chamber: "",
+                                  };
+                                })
                               }
                             >
                               <SelectTrigger data-ocid="appointments.chamber.doctor_select">
@@ -4995,7 +4978,7 @@ export default function LandingPage({
                                 {publishedDoctors.map((profile) => (
                                   <SelectItem
                                     key={profile.doctor_id ?? profile.id}
-                                    value={profile.name}
+                                    value={String(profile.doctor_id ?? profile.id)}
                                   >
                                     {profile.name}
                                     {profile.specialty ? ` — ${profile.specialty}` : ""}

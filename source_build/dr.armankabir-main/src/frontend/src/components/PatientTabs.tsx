@@ -23,10 +23,12 @@ import {
   Stethoscope,
   User,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { Patient, Prescription, Visit } from "../types";
 import { storage } from "../lib/storageAdapter";
+import { appointmentService } from "../services/appointments";
+import { doctorProfileService, findDoctorProfileById, type DoctorProfile } from "../services/doctorProfiles";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -104,10 +106,11 @@ interface AppointmentEntry {
   date: string;
   time: string;
   doctor: string;
+  doctorProfileId?: number;
   chamber: string;
   type: string;
   serialNumber: string;
-  status: "Pending" | "Confirmed" | "Completed" | "Cancelled";
+  status: string;
   phone?: string;
 }
 
@@ -1479,37 +1482,77 @@ export function AppointmentsTab({
   patientId: number;
   canWrite: boolean;
 }) {
-  const key = `patient_appointments_${patientId}`;
-  const [appointments, setAppointments] = useState<AppointmentEntry[]>(() =>
-    loadLS(key, seedAppointments()),
-  );
+  const [appointments, setAppointments] = useState<AppointmentEntry[]>([]);
+  const [doctorProfiles, setDoctorProfiles] = useState<DoctorProfile[]>([]);
+  const [submitting, setSubmitting] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<Partial<AppointmentEntry>>({
     status: "Pending",
   });
 
-  const save = () => {
-    if (!form.date || !form.doctor) {
-      toast.error("Date and doctor required");
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      appointmentService.getByPatient(patientId),
+      doctorProfileService.publicList(),
+    ])
+      .then(([rows, doctorResult]) => {
+        if (!active) return;
+        setDoctorProfiles(doctorResult.doctors);
+        setAppointments(rows.map((row) => ({
+          id: String(row.id),
+          date: row.appointmentDate,
+          time: row.appointmentTime ?? "",
+          doctor: row.doctorName ?? "",
+          chamber: "",
+          type: row.type,
+          serialNumber: row.serialNumber ? `#${row.serialNumber}` : "",
+          status: row.status,
+          phone: "",
+        })));
+      })
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Could not load appointments."));
+    return () => { active = false; };
+  }, [patientId]);
+
+  const save = async () => {
+    const profile = findDoctorProfileById(doctorProfiles, form.doctorProfileId ?? "");
+    if (!form.date || !profile?.id) {
+      toast.error("Select a valid date and doctor");
       return;
     }
-    const entry: AppointmentEntry = {
-      id: `ap_${Date.now()}`,
-      date: form.date,
-      time: form.time || "—",
-      doctor: form.doctor,
-      chamber: form.chamber || "—",
-      type: form.type || "OPD",
-      serialNumber: `#${String(Math.floor(Math.random() * 900) + 100)}`,
-      status: form.status || "Pending",
-      phone: form.phone,
-    };
-    const updated = [entry, ...appointments];
-    setAppointments(updated);
-    saveLS(key, updated);
-    setShowForm(false);
-    setForm({ status: "Pending" });
-    toast.success("Appointment booked");
+    const doctorProfileId = profile.id;
+    setSubmitting(true);
+    try {
+      await appointmentService.create({
+        patientId,
+        appointmentDate: form.date,
+        appointmentTime: form.time || undefined,
+        doctorProfileId,
+        type: "regular",
+        status: "scheduled",
+        chiefComplaint: form.type,
+      });
+      const rows = await appointmentService.getByPatient(patientId);
+      setAppointments(rows.map((row) => ({
+        id: String(row.id),
+        date: row.appointmentDate,
+        time: row.appointmentTime ?? "",
+        doctor: row.doctorName ?? "",
+        chamber: "",
+        type: row.type,
+        serialNumber: row.serialNumber ? `#${row.serialNumber}` : "",
+        status: row.status,
+        phone: "",
+      })));
+      setShowForm(false);
+      setForm({ status: "Pending" });
+      toast.success("Appointment booked");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not book appointment.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -1558,13 +1601,26 @@ export function AppointmentsTab({
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Doctor *</Label>
-              <Input
-                placeholder="Doctor name"
-                value={form.doctor || ""}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, doctor: e.target.value }))
-                }
-              />
+              <select
+                className="w-full border border-input rounded-lg px-3 py-2 text-sm bg-background"
+                value={form.doctorProfileId ? String(form.doctorProfileId) : ""}
+                onChange={(e) => {
+                  const profile = findDoctorProfileById(doctorProfiles, e.target.value);
+                  const doctorProfileId = profile?.id;
+                  setForm((p) => ({
+                    ...p,
+                    doctor: profile?.name ?? "",
+                    doctorProfileId,
+                  }));
+                }}
+              >
+                <option value="">Select doctor</option>
+                {doctorProfiles.map((profile) => (
+                  <option key={profile.id} value={String(profile.id)}>
+                    {profile.name}{profile.specialty ? ` — ${profile.specialty}` : ""}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Chamber / Location</Label>
@@ -1614,6 +1670,7 @@ export function AppointmentsTab({
             <Button
               size="sm"
               onClick={save}
+              disabled={submitting || !doctorProfiles.length}
               className="bg-blue-600 hover:bg-blue-700 text-white"
               data-ocid="patient_profile.appointments.submit_button"
             >

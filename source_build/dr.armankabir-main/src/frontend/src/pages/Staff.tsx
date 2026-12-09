@@ -2,7 +2,6 @@ import { get, post } from "../lib/apiClient";
 import { staffService } from "../services/staff";
 import { authService } from "../services/auth";
 import { prescriptionService } from "../services/prescriptions";
-import { appointmentService } from "../services/appointments";
 import { paymentService } from "../services/payments";
 import { staffDataService } from "../services/staffData";
 import type { StaffShift, AttendanceRecord, LeaveRequest } from "../services/staffData";
@@ -625,20 +624,6 @@ export default function Staff() {
         return [];
       }
     })();
-    const appts: Array<{
-      assignedTo?: string;
-      doctorName?: string;
-      createdAt?: string;
-      date?: string;
-    }> = (() => {
-      try {
-        const raw = storage.getItem("appointments");
-        return raw ? JSON.parse(raw) : [];
-      } catch {
-        return [];
-      }
-    })();
-
     return approvedStaff.map((s) => {
       const monthAttendance = attendance.filter(
         (r) =>
@@ -658,11 +643,7 @@ export default function Staff() {
           p.doctorName === s.name &&
           (p.createdAt ?? p.date ?? "").startsWith(perfMonth),
       ).length;
-      const patientsCount = appts.filter(
-        (a) =>
-          (a.assignedTo === s.email || a.doctorName === s.name) &&
-          (a.createdAt ?? a.date ?? "").startsWith(perfMonth),
-      ).length;
+      const patientsCount: number | null = null;
       const adherencePct =
         totalShiftsMonth.length > 0
           ? Math.round((monthAttendance.length / totalShiftsMonth.length) * 100)
@@ -684,7 +665,7 @@ export default function Staff() {
       "Name,Role,Patients Attended,Prescriptions Written,Procedures Logged,Shifts Completed,Shift Adherence %",
       ...perfData.map(
         (p) =>
-          `"${p.staff.name}","${STAFF_ROLE_LABELS[p.staff.role as keyof typeof STAFF_ROLE_LABELS] ?? p.staff.role}",${p.patientsCount},${p.rxCount},${p.procCount},${p.shiftsCompleted},${p.adherencePct}%`,
+          `"${p.staff.name}","${STAFF_ROLE_LABELS[p.staff.role as keyof typeof STAFF_ROLE_LABELS] ?? p.staff.role}",${p.patientsCount ?? "Unavailable"},${p.rxCount},${p.procCount},${p.shiftsCompleted},${p.adherencePct}%`,
       ),
     ];
     const blob = new Blob([lines.join("\n")], { type: "text/csv" });
@@ -1830,7 +1811,7 @@ export default function Staff() {
             {[
               {
                 label: "Total Patients",
-                value: perfData.reduce((s, p) => s + p.patientsCount, 0),
+                value: "Unavailable",
                 color: "bg-blue-50 border-blue-200 text-blue-700",
               },
               {
@@ -1879,7 +1860,7 @@ export default function Staff() {
                       Staff
                     </th>
                     <th className="text-right px-4 py-3 text-xs font-semibold text-muted-foreground uppercase">
-                      Patients
+                      Patients Attended
                     </th>
                     <th className="text-right px-4 py-3 text-xs font-semibold text-muted-foreground uppercase">
                       Rx Written
@@ -1920,7 +1901,7 @@ export default function Staff() {
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right font-semibold text-foreground">
-                        {p.patientsCount}
+                        {p.patientsCount ?? "Unavailable"}
                       </td>
                       <td className="px-4 py-3 text-right font-semibold text-teal-700">
                         {p.rxCount}

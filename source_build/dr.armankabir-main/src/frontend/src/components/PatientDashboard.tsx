@@ -70,6 +70,7 @@ import type { PatientAccount } from "../hooks/useAdminSave";
 import { getDoctorEmail, getVisitFormData } from "../hooks/useQueries";
 import { storage } from "../lib/storageAdapter";
 import { escapeHtml } from "../lib/printSecurity";
+import { doctorProfileService, findDoctorProfileById, type DoctorProfile } from "../services/doctorProfiles";
 import {
   useGetClinicalNotesByPatient,
   useGetEncountersByPatient,
@@ -922,12 +923,32 @@ function AppointmentsTab({
   const createMutation = useCreateAppointment();
   const updateMutation = useUpdateAppointment();
   const allAppts = appointmentQuery.data ?? [];
+  const [doctorProfiles, setDoctorProfiles] = useState<DoctorProfile[]>([]);
+  const [doctorProfilesError, setDoctorProfilesError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    doctorProfileService.publicList()
+      .then((result) => {
+        if (active) {
+          setDoctorProfiles(result.doctors);
+          setDoctorProfilesError(null);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setDoctorProfiles([]);
+          setDoctorProfilesError(error instanceof Error ? error.message : "Could not load doctors.");
+        }
+      });
+    return () => { active = false; };
+  }, []);
 
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({
     preferredDate: "",
     preferredTime: "",
-    preferredDoctor: "",
+    preferredDoctorProfileId: "",
     reason: "",
   });
 
@@ -947,9 +968,20 @@ function AppointmentsTab({
       toast.error("A central patient record is required");
       return;
     }
+    const profile = findDoctorProfileById(doctorProfiles, form.preferredDoctorProfileId);
+    if (!profile) {
+      toast.error("Select a valid doctor profile");
+      return;
+    }
+    const doctorProfileId = Number(profile.id);
+    if (!Number.isInteger(doctorProfileId) || doctorProfileId < 1) {
+      toast.error("The selected doctor profile has an invalid ID.");
+      return;
+    }
     createMutation.mutate({
       patientId,
       patientName,
+      doctorProfileId,
       appointmentDate: form.preferredDate,
       appointmentTime: form.preferredTime,
       chiefComplaint: form.reason || undefined,
@@ -959,7 +991,7 @@ function AppointmentsTab({
       onSuccess: () => {
         toast.success("Appointment created");
         setShowForm(false);
-        setForm({ preferredDate: "", preferredTime: "", preferredDoctor: "", reason: "" });
+        setForm({ preferredDate: "", preferredTime: "", preferredDoctorProfileId: "", reason: "" });
       },
       onError: (error) => toast.error(error instanceof Error ? error.message : "Failed to create appointment"),
     });
@@ -1026,14 +1058,25 @@ function AppointmentsTab({
           </div>
           <div>
             <Label className="text-xs">Doctor</Label>
-            <Input
-              value={form.preferredDoctor}
+            <select
+              value={form.preferredDoctorProfileId}
               onChange={(e) =>
-                setForm((f) => ({ ...f, preferredDoctor: e.target.value }))
+                setForm((f) => ({ ...f, preferredDoctorProfileId: e.target.value }))
               }
-              placeholder="Dr. Arman Kabir"
-              className="mt-1"
-            />
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm mt-1"
+            >
+              <option value="">Select doctor</option>
+              {doctorProfiles.map((profile) => (
+                <option key={profile.id} value={String(profile.id)}>
+                  {profile.name}{profile.specialty ? ` — ${profile.specialty}` : ""}
+                </option>
+              ))}
+            </select>
+            {doctorProfilesError && (
+              <p role="alert" className="mt-1 text-xs text-red-600">
+                {doctorProfilesError}
+              </p>
+            )}
           </div>
           <div>
             <Label className="text-xs">Reason (optional)</Label>
@@ -1050,6 +1093,7 @@ function AppointmentsTab({
             <Button
               size="sm"
               onClick={createAppointment}
+              disabled={createMutation.isPending || doctorProfiles.length === 0}
               className="bg-green-600 hover:bg-green-700 text-white"
             >
               Save Appointment

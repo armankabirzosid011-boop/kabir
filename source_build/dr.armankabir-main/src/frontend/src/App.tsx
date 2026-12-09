@@ -3123,39 +3123,11 @@ function AppRoot() {
   );
 }
 
-// Patient portal — looks up their patient record by register number
+// Patient portal — uses the patient ID validated by the authenticated session
 function PatientPortalView({
   currentPatient,
 }: { currentPatient: PatientAccount }) {
-  const patientId = useMemo(() => {
-    if (currentPatient.registerNumber) {
-      try {
-        const keys = storage.keys().filter((k) =>
-          k.startsWith("patients_"),
-        );
-        for (const key of keys) {
-          const raw = storage.getItem(key);
-          if (!raw) continue;
-          const arr = JSON.parse(raw) as Array<Record<string, unknown>>;
-          const found = arr.find(
-            (p) => p.registerNumber === currentPatient.registerNumber,
-          );
-          if (found) {
-            const rawId = found.id;
-            try {
-              const idStr =
-                typeof rawId === "string" && rawId.startsWith("__number__")
-                  ? rawId.slice(10)
-                  : String(rawId);
-              const cleaned = idStr.replace(/[^0-9]/g, "");
-              if (cleaned) return BigInt(cleaned);
-            } catch {}
-          }
-        }
-      } catch {}
-    }
-    return null;
-  }, [currentPatient.registerNumber]);
+  const patientId = currentPatient.patient_id;
 
   if (!patientId) {
     return (

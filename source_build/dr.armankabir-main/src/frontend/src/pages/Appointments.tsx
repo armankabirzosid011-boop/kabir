@@ -60,13 +60,61 @@ import {
   useGetAllPatients,
 } from "../hooks/useQueries";
 import { buildFollowUpMessage } from "../lib/whatsappTemplates";
-import { storage } from "../lib/storageAdapter";
 import { appointmentService } from "../services/appointments";
+import { doctorProfileService, findDoctorProfileById, type DoctorProfile } from "../services/doctorProfiles";
+import { admissionService } from "../services/admissions";
+import { get } from "../lib/apiClient";
+import type { Appointment as ApiAppointment, AppointmentCreationStatus } from "../types";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 type SerialStatus = "waiting" | "in-progress" | "done";
-type AppointmentStatus = "scheduled" | "confirmed" | "cancelled";
+type AppointmentStatus =
+  | "requested"
+  | "scheduled"
+  | "pending_confirmation"
+  | "confirmed"
+  | "checked_in"
+  | "waiting"
+  | "in_progress"
+  | "completed"
+  | "cancelled"
+  | "no_show"
+  | "rejected"
+  | "rescheduled"
+  | "admitted"
+  | "discharged"
+  | "transferred"
+  | "unknown";
+const APPOINTMENT_LIFECYCLE_STATUSES = new Set([
+  "requested",
+  "scheduled",
+  "pending_confirmation",
+  "confirmed",
+  "checked_in",
+  "waiting",
+  "in_progress",
+  "completed",
+  "cancelled",
+  "no_show",
+  "rejected",
+  "rescheduled",
+]);
+const APPOINTMENT_CREATION_STATUSES = new Set<string>([
+  "requested",
+  "scheduled",
+  "pending_confirmation",
+  "confirmed",
+  "checked_in",
+  "waiting",
+  "in_progress",
+]);
+function isAppointmentLifecycleStatus(status: string): status is ApiAppointment["status"] {
+  return APPOINTMENT_LIFECYCLE_STATUSES.has(status);
+}
+function isAppointmentCreationStatus(status: string): status is AppointmentCreationStatus {
+  return APPOINTMENT_CREATION_STATUSES.has(status);
+}
 type AppointmentType = "chamber" | "admitted";
 
 /** Slot availability result for the conflict check */
@@ -96,7 +144,9 @@ interface AppointmentEntry {
   reason: string;
   status: AppointmentStatus;
   doctor?: string;
+  doctorProfileId?: number;
   chamber?: string;
+  admissionStatus?: string;
   registerNumber?: string;
   appointmentType: AppointmentType;
   // admitted-only
@@ -115,18 +165,6 @@ interface AppointmentEntry {
 
 function todayStr() {
   return new Date().toISOString().slice(0, 10);
-}
-
-function loadAppointments(): AppointmentEntry[] {
-  return [];
-}
-
-function saveAppointments(data: AppointmentEntry[]) {
-  void data;
-}
-
-function uid() {
-  return Math.random().toString(36).slice(2, 10);
 }
 
 function nowTime() {
@@ -184,6 +222,7 @@ function normalizeRegNo(rn: string): string {
 }
 
 interface PatientLookup {
+  id: number;
   fullName?: string;
   phone?: string;
   registerNumber?: string;
@@ -193,63 +232,11 @@ interface PatientLookup {
   [key: string]: unknown;
 }
 
-function lookupPatientByRegOrPhone(query: string): PatientLookup | null {
-  if (!query.trim()) return null;
-  const norm = normalizeRegNo(query);
-  const isPhone =
-    /^[0-9+\-() ]{7,}$/.test(query.trim()) && !query.includes("/");
-
-  for (let i = 0; i < storage.length; i++) {
-    const key = storage.key(i);
-    if (!key?.startsWith("patients_")) continue;
-    try {
-      const arr = JSON.parse(
-        storage.getItem(key) || "[]",
-      ) as PatientLookup[];
-      let found: PatientLookup | undefined;
-      if (isPhone) {
-        found = arr.find((p) =>
-          p.phone?.replace(/\D/g, "").includes(query.replace(/\D/g, "")),
-        );
-      } else {
-        found = arr.find(
-          (p) =>
-            p.registerNumber &&
-            normalizeRegNo(String(p.registerNumber)) === norm,
-        );
-      }
-      if (found) return found;
-    } catch {}
-  }
-  return null;
-}
-
-/** Get or assign a serial for patient+date (1 per patient per day) */
-function getOrAssignSerial(
-  appointments: AppointmentEntry[],
-  patientName: string,
-  date: string,
-): number {
-  const existing = appointments.find(
-    (a) =>
-      a.patientName.trim().toLowerCase() === patientName.trim().toLowerCase() &&
-      a.serialDate === date &&
-      a.serialNumber,
-  );
-  if (existing?.serialNumber) return existing.serialNumber;
-
-  // Find the max serial for the day
-  const serialsForDay = appointments
-    .filter((a) => a.serialDate === date && a.serialNumber)
-    .map((a) => a.serialNumber as number);
-  return serialsForDay.length > 0 ? Math.max(...serialsForDay) + 1 : 1;
-}
-
 // ─── Patient Search Dropdown ─────────────────────────────────────────────────
 
 interface PatientSearchProps {
   value: string;
-  onSelect: (name: string, phone: string) => void;
+  onSelect: (name: string, phone: string, patientId: number) => void;
   onChange: (v: string) => void;
 }
 
@@ -300,7 +287,7 @@ function PatientSearch({ value, onSelect, onChange }: PatientSearchProps) {
               type="button"
               className="w-full text-left px-4 py-2.5 text-sm hover:bg-muted transition-colors flex items-center justify-between gap-2"
               onClick={() => {
-                onSelect(p.fullName, p.phone || "");
+                onSelect(p.fullName, p.phone || "", p.id);
                 setOpen(false);
               }}
             >
@@ -336,10 +323,8 @@ const serialStatusConfig: Record<
   },
 };
 
-const apptStatusConfig: Record<
-  AppointmentStatus,
-  { label: string; className: string }
-> = {
+const apptStatusConfig: Record<AppointmentStatus, { label: string; className: string }> = {
+  requested: { label: "Requested", className: "bg-amber-100 text-amber-800 border-amber-200" },
   scheduled: {
     label: "Scheduled",
     className: "bg-blue-100 text-blue-800 border-blue-200",
@@ -352,6 +337,18 @@ const apptStatusConfig: Record<
     label: "Cancelled",
     className: "bg-red-100 text-red-700 border-red-200",
   },
+  pending_confirmation: { label: "Pending Confirmation", className: "bg-amber-100 text-amber-800 border-amber-200" },
+  checked_in: { label: "Checked In", className: "bg-blue-100 text-blue-800 border-blue-200" },
+  waiting: { label: "Waiting", className: "bg-amber-100 text-amber-800 border-amber-200" },
+  in_progress: { label: "In Progress", className: "bg-blue-100 text-blue-800 border-blue-200" },
+  completed: { label: "Completed", className: "bg-emerald-100 text-emerald-800 border-emerald-200" },
+  no_show: { label: "No Show", className: "bg-slate-100 text-slate-700 border-slate-200" },
+  rejected: { label: "Rejected", className: "bg-red-100 text-red-700 border-red-200" },
+  rescheduled: { label: "Rescheduled", className: "bg-purple-100 text-purple-700 border-purple-200" },
+  admitted: { label: "Admitted", className: "bg-rose-100 text-rose-700 border-rose-200" },
+  discharged: { label: "Discharged", className: "bg-slate-100 text-slate-700 border-slate-200" },
+  transferred: { label: "Transferred", className: "bg-blue-100 text-blue-800 border-blue-200" },
+  unknown: { label: "Unknown", className: "bg-slate-100 text-slate-700 border-slate-200" },
 };
 
 // ─── Doctor Serial Tab ────────────────────────────────────────────────────────
@@ -397,13 +394,24 @@ function DoctorSerialTab() {
       toast.error("Patient name is required");
       return;
     }
-    const phone = form.phone.trim();
-    const patient = patients.find((item) =>
-      item.fullName.toLowerCase() === form.name.trim().toLowerCase()
-      || (phone !== "" && item.phone?.trim() === phone),
+    const phone = form.phone.trim().replace(/\D/g, "");
+    const matches = patients.filter((item) =>
+      phone
+        ? item.phone?.replace(/\D/g, "") === phone
+        : item.fullName.trim().toLowerCase() === form.name.trim().toLowerCase(),
     );
-    if (!patient) {
-      toast.error("Register or confirm the patient in the Patients module before adding a queue serial.");
+    if (matches.length !== 1) {
+      toast.error(
+        matches.length > 1
+          ? "More than one patient matches. Enter a unique mobile number."
+          : "Register or confirm the patient in the Patients module before adding a queue serial.",
+      );
+      return;
+    }
+    const patient = matches[0];
+    const doctorProfileId = currentDoctor?.doctor_id;
+    if (!doctorProfileId || doctorProfileId < 1) {
+      toast.error("Your account is not linked to a canonical doctor profile.");
       return;
     }
     try {
@@ -411,13 +419,13 @@ function DoctorSerialTab() {
         patientId: patient.id,
         patientName: patient.fullName,
         patientPhone: patient.phone ?? undefined,
-        doctorId: currentDoctor?.id ? Number(currentDoctor.id) : undefined,
+        doctorProfileId,
         appointmentDate: todayStr(),
         appointmentTime: nowTime(),
         type: "regular",
-        status: "waiting",
+        status: "checked_in",
       });
-      const next = created.serialNumber ?? (serials.length > 0 ? Math.max(...serials.map((s) => s.serial)) + 1 : 1);
+      const next = created.serialNumber;
       const entry: SerialEntry = {
         id: String(created.id),
         serial: next,
@@ -795,8 +803,12 @@ const CHAMBERS_BY_DOCTOR: Record<string, string[]> = {
 };
 
 function ChamberAppointmentsTab() {
-  const [appointments, setAppointments] =
-    useState<AppointmentEntry[]>(loadAppointments);
+  const [appointments, setAppointments] = useState<AppointmentEntry[]>([]);
+  const [doctorProfiles, setDoctorProfiles] = useState<DoctorProfile[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const idempotencyRequestRef = useRef<{ fingerprint: string; key: string } | null>(null);
+  const { data: patients = [] } = useGetAllPatients();
   const [addOpen, setAddOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<AppointmentEntry | null>(null);
   const [filter, setFilter] = useState<ApptFilter>("all");
@@ -815,6 +827,8 @@ function ChamberAppointmentsTab() {
   const emptyForm = {
     name: "",
     phone: "",
+    patientId: null as number | null,
+    doctorProfileId: null as number | null,
     date: new Date().toISOString().slice(0, 10),
     time: "",
     reason: "",
@@ -826,34 +840,77 @@ function ChamberAppointmentsTab() {
   const [form, setForm] = useState(emptyForm);
 
   useEffect(() => {
-    const doctor = new URLSearchParams(window.location.search).get("doctor");
-    if (doctor === "arman") setForm((current) => ({ ...current, doctor: "Dr. Arman Kabir" }));
-    if (doctor === "samia") setForm((current) => ({ ...current, doctor: "Dr. Samia Shikder" }));
+    let active = true;
+    doctorProfileService.publicList()
+      .then((result) => {
+        if (!active) return;
+        setDoctorProfiles(result.doctors);
+        const doctorParam = new URLSearchParams(window.location.search).get("doctor");
+        if (doctorParam) {
+          const profile = result.doctors.find((item) =>
+            String(item.id ?? item.doctor_id) === doctorParam ||
+            item.slug === doctorParam ||
+            item.doctor_key === doctorParam
+          );
+          if (profile) {
+            setForm((current) => ({
+              ...current,
+              doctor: profile.name,
+              doctorProfileId: Number(profile.id ?? profile.doctor_id),
+            }));
+          }
+        }
+      })
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Could not load doctors."));
+    appointmentService.getAll({ limit: 200 })
+      .then((rows) => {
+        if (!active) return;
+        setAppointments(rows.map((row) => ({
+          id: String(row.id),
+          patientName: row.patientName ?? "Unknown",
+          phone: row.patientPhone ?? "",
+          date: row.appointmentDate,
+          time: row.appointmentTime ?? "",
+          reason: row.chiefComplaint ?? "",
+          status: row.status,
+          doctor: row.doctorName ?? undefined,
+          doctorProfileId: row.doctorProfileId ?? undefined,
+          serialNumber: row.serialNumber,
+          appointmentType: "chamber",
+        })));
+      })
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Could not load appointments."));
+    return () => { active = false; };
   }, []);
 
   const persist = (data: AppointmentEntry[]) => {
     setAppointments(data);
-    saveAppointments(data);
   };
 
   const handleLookup = (val: string) => {
     setLookupQuery(val);
-    setForm((f) => ({ ...f, registerNumber: val }));
+    setForm((f) => ({ ...f, registerNumber: val, patientId: null }));
     if (!val.trim()) {
       setLookupMsg("");
       return;
     }
-    const found = lookupPatientByRegOrPhone(val);
-    if (found) {
+    const normalized = val.replace(/\D/g, "");
+    const matches = patients.filter((patient) =>
+      normalizeRegNo(val) === normalizeRegNo(patient.registerNumber ?? "") ||
+      (normalized !== "" && (patient.phone ?? "").replace(/\D/g, "") === normalized)
+    );
+    if (matches.length === 1) {
+      const found = matches[0];
       setForm((f) => ({
         ...f,
         name: (found.fullName as string) || f.name,
         phone: (found.phone as string) || f.phone,
         registerNumber: val,
+        patientId: found.id,
       }));
       setLookupMsg(`✓ Found: ${found.fullName}`);
     } else {
-      setLookupMsg("Patient not found");
+      setLookupMsg(matches.length > 1 ? "Multiple patients match. Use the patient search to select the correct record." : "Patient not found");
     }
   };
 
@@ -871,6 +928,8 @@ function ChamberAppointmentsTab() {
     setForm({
       name: appt.patientName,
       phone: appt.phone,
+      patientId: null,
+      doctorProfileId: null,
       date: appt.date,
       time: appt.time,
       reason: appt.reason,
@@ -915,6 +974,7 @@ function ChamberAppointmentsTab() {
   }
 
   function saveAppointment() {
+    if (submittingRef.current) return;
     if (!form.name.trim()) {
       toast.error("Patient name is required");
       return;
@@ -928,59 +988,105 @@ function ChamberAppointmentsTab() {
       setShowConflictWarning(true);
       return;
     }
-    _doSave();
-    setPendingSave(false);
+    void _doSave();
   }
 
-  function _doSave() {
-    const currentAll = loadAppointments();
-    const serial = getOrAssignSerial(currentAll, form.name.trim(), form.date);
-
-    if (editTarget) {
-      const updatedEntry = {
-        ...editTarget,
-        patientName: form.name.trim(),
-        phone: form.phone.trim(),
-        date: form.date,
-        time: form.time,
-        reason: form.reason.trim(),
-        status: form.status,
-        doctor: form.doctor || undefined,
-        chamber: form.chamber || undefined,
-        registerNumber: form.registerNumber || undefined,
-      };
-      persist(
-        appointments.map((a) => (a.id === editTarget.id ? updatedEntry : a)),
-      );
-      toast.success("Appointment updated");
-    } else {
-      const entry: AppointmentEntry = {
-        id: uid(),
-        patientName: form.name.trim(),
-        phone: form.phone.trim(),
-        date: form.date,
-        time: form.time,
-        reason: form.reason.trim(),
-        status: form.status,
-        doctor: form.doctor || undefined,
-        chamber: form.chamber || undefined,
-        registerNumber: form.registerNumber || undefined,
-        appointmentType: "chamber",
-        serialNumber: serial,
-        serialDate: form.date,
-      };
-      persist([...appointments, entry]);
-      toast.success(
-        `Appointment scheduled for ${entry.patientName} — Serial #${serial}`,
-      );
+  async function _doSave() {
+    if (submittingRef.current) return;
+    if (!form.patientId) {
+      toast.error("Select or confirm a canonical patient record.");
+      return;
     }
-    setAddOpen(false);
+    if (!form.doctorProfileId) {
+      toast.error("Select a canonical doctor profile.");
+      return;
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      if (editTarget) {
+        if (!isAppointmentLifecycleStatus(form.status)) {
+          toast.error("Select a valid appointment status.");
+          return;
+        }
+        await appointmentService.update({
+          id: Number(editTarget.id),
+          patientId: form.patientId,
+          appointmentDate: form.date,
+          appointmentTime: form.time,
+          chiefComplaint: form.reason.trim(),
+          status: form.status,
+        });
+      } else {
+        if (!isAppointmentCreationStatus(form.status)) {
+          toast.error("Select a valid initial appointment status.");
+          return;
+        }
+        const request = {
+          patientId: form.patientId,
+          patientName: form.name.trim(),
+          patientPhone: form.phone.trim(),
+          doctorProfileId: form.doctorProfileId,
+          appointmentDate: form.date,
+          appointmentTime: form.time,
+          type: "regular",
+          status: form.status,
+          chiefComplaint: form.reason.trim(),
+        };
+        const fingerprint = JSON.stringify(request);
+        if (idempotencyRequestRef.current?.fingerprint !== fingerprint) {
+          idempotencyRequestRef.current = {
+            fingerprint,
+            key: crypto.randomUUID(),
+          };
+        }
+        await appointmentService.create({
+          ...request,
+          idempotencyKey: idempotencyRequestRef.current.key,
+        });
+        idempotencyRequestRef.current = null;
+      }
+      setAddOpen(false);
+      setPendingSave(false);
+      if (editTarget) {
+        toast.success("Appointment updated");
+      } else {
+        toast.success("Appointment scheduled");
+      }
+      try {
+        const refreshed = await appointmentService.getAll({ limit: 200 });
+        setAppointments(refreshed.map((row) => ({
+          id: String(row.id),
+          patientName: row.patientName ?? form.name.trim(),
+          phone: row.patientPhone ?? form.phone.trim(),
+          date: row.appointmentDate,
+          time: row.appointmentTime ?? "",
+          reason: row.chiefComplaint ?? "",
+          status: row.status,
+          doctor: row.doctorName ?? form.doctor,
+          serialNumber: row.serialNumber,
+          appointmentType: "chamber",
+        })));
+      } catch (error) {
+        toast.error(error instanceof Error ? `Appointment saved, but the list could not be refreshed: ${error.message}` : "Appointment saved, but the list could not be refreshed.");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save appointment.");
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+      setPendingSave(false);
+    }
   }
 
-  function deleteAppt(id: string) {
-    const entry = appointments.find((a) => a.id === id);
-    persist(appointments.filter((a) => a.id !== id));
-    toast.success("Appointment deleted");
+  async function deleteAppt(id: string) {
+    try {
+      await appointmentService.delete(Number(id));
+      setAppointments((current) => current.filter((appointment) => appointment.id !== id));
+      toast.success("Appointment cancelled");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not cancel appointment.");
+    }
   }
 
   const chamberOnly = appointments.filter(
@@ -1311,7 +1417,7 @@ function ChamberAppointmentsTab() {
                 value={form.name}
                 onChange={(v) => setForm((f) => ({ ...f, name: v }))}
                 onSelect={(name, phone) =>
-                  setForm((f) => ({ ...f, name, phone }))
+                    setForm((f) => ({ ...f, name, phone, patientId: null }))
                 }
               />
             </div>
@@ -1400,22 +1506,31 @@ function ChamberAppointmentsTab() {
             <div className="space-y-1.5">
               <Label>Doctor</Label>
               <Select
-                value={form.doctor}
+                value={form.doctorProfileId ? String(form.doctorProfileId) : ""}
                 onValueChange={(v) => {
-                  setForm((f) => ({ ...f, doctor: v, chamber: "" }));
-                  checkAndSetSlotAvailability(form.date, form.time, v);
+                  const profile = findDoctorProfileById(doctorProfiles, v);
+                  setForm((f) => ({
+                    ...f,
+                    doctor: profile?.name ?? "",
+                    doctorProfileId: profile?.id ?? null,
+                    chamber: "",
+                  }));
+                  checkAndSetSlotAvailability(form.date, form.time, profile?.name ?? "");
                 }}
               >
                 <SelectTrigger data-ocid="chamber_appt.select">
-                  <SelectValue placeholder="Select doctor (optional)" />
+                  <SelectValue placeholder="Select doctor" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Dr. Arman Kabir">
-                    Dr. Arman Kabir
-                  </SelectItem>
-                  <SelectItem value="Dr. Samia Shikder">
-                    Dr. Samia Shikder
-                  </SelectItem>
+                  {doctorProfiles.map((profile) => (
+                    <SelectItem
+                      key={profile.id ?? profile.doctor_id}
+                      value={String(profile.id ?? profile.doctor_id)}
+                    >
+                      {profile.name}
+                      {profile.specialty ? ` — ${profile.specialty}` : ""}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -1466,7 +1581,7 @@ function ChamberAppointmentsTab() {
                 <SelectContent>
                   <SelectItem value="scheduled">Scheduled</SelectItem>
                   <SelectItem value="confirmed">Confirmed</SelectItem>
-                  <SelectItem value="cancelled">Cancelled</SelectItem>
+                  {editTarget && <SelectItem value="cancelled">Cancelled</SelectItem>}
                 </SelectContent>
               </Select>
             </div>
@@ -1481,9 +1596,10 @@ function ChamberAppointmentsTab() {
             </Button>
             <Button
               onClick={saveAppointment}
+              disabled={submitting}
               data-ocid="chamber_appt.submit_button"
             >
-              {editTarget ? "Save Changes" : "Schedule"}
+              {submitting ? "Saving…" : editTarget ? "Save Changes" : "Schedule"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1495,8 +1611,62 @@ function ChamberAppointmentsTab() {
 // ─── Admitted Patients Tab ────────────────────────────────────────────────────
 
 function AdmittedPatientsTab() {
-  const [appointments, setAppointments] =
-    useState<AppointmentEntry[]>(loadAppointments);
+  const [appointments, setAppointments] = useState<AppointmentEntry[]>([]);
+  const [doctorProfiles, setDoctorProfiles] = useState<DoctorProfile[]>([]);
+  const [admissionsLoading, setAdmissionsLoading] = useState(true);
+  const [admissionsError, setAdmissionsError] = useState<string | null>(null);
+  const { data: admittedPatients = [] } = useGetAllPatients();
+  const mapAdmissionRows = (rows: Record<string, unknown>[]) =>
+    rows.map((row): AppointmentEntry => ({
+      id: String(row.id),
+      patientName: String(row.patient_name ?? "Unknown"),
+      phone: String(row.patient_phone ?? ""),
+      date: String(row.admission_date ?? ""),
+      time: "",
+      reason: String(row.diagnosis_at_admission ?? ""),
+      admissionReason: String(row.diagnosis_at_admission ?? ""),
+      status: row.status === "discharged" || row.status === "cancelled" ? row.status : "admitted",
+      admissionStatus: String(row.status ?? "unknown"),
+      doctor: typeof row.doctor_name === "string" ? row.doctor_name : undefined,
+      registerNumber: typeof row.register_number === "string" ? row.register_number : undefined,
+      appointmentType: "admitted",
+      hospitalName: typeof row.ward === "string" ? row.ward : undefined,
+      bedWardNumber: typeof row.bed_number === "string" ? row.bed_number : undefined,
+    }));
+
+  async function refreshAdmissions(isActive: () => boolean = () => true) {
+    if (isActive()) {
+      setAdmissionsLoading(true);
+      setAdmissionsError(null);
+    }
+    try {
+      const result = await get<{ items: Record<string, unknown>[] }>("/admissions/list.php", { limit: 200 });
+      if (isActive()) setAppointments(mapAdmissionRows(result.items ?? []));
+    } catch (error) {
+      if (isActive()) {
+        setAdmissionsError(error instanceof Error ? error.message : "Could not load admissions.");
+      }
+      throw error;
+    } finally {
+      if (isActive()) setAdmissionsLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    void refreshAdmissions(() => active)
+      .catch((error) => {
+        if (active) toast.error(error instanceof Error ? error.message : "Could not load admissions.");
+      });
+    void doctorProfileService.publicList()
+      .then((result) => {
+        if (active) setDoctorProfiles(result.doctors);
+      })
+      .catch((error) => {
+        if (active) toast.error(error instanceof Error ? error.message : "Could not load doctors.");
+      });
+    return () => { active = false; };
+  }, []);
   const [addOpen, setAddOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<AppointmentEntry | null>(null);
   const [timePickerTarget, setTimePickerTarget] =
@@ -1504,9 +1674,6 @@ function AdmittedPatientsTab() {
   const [timePickerVal, setTimePickerVal] = useState("");
   const [lookupQuery, setLookupQuery] = useState("");
   const [lookupMsg, setLookupMsg] = useState("");
-  const [receiptTarget, setReceiptTarget] = useState<AppointmentEntry | null>(
-    null,
-  );
   // Conflict check state for admitted track
   const [admSlotAvailability, setAdmSlotAvailability] =
     useState<SlotAvailability>("unknown");
@@ -1515,6 +1682,8 @@ function AdmittedPatientsTab() {
   );
   const [admShowConflictWarning, setAdmShowConflictWarning] = useState(false);
   const [admPendingSave, setAdmPendingSave] = useState(false);
+  const [admissionSubmitting, setAdmissionSubmitting] = useState(false);
+  const admissionSubmittingRef = useRef(false);
 
   const { currentDoctor } = useEmailAuth();
   const isDoctor =
@@ -1528,12 +1697,14 @@ function AdmittedPatientsTab() {
   const emptyForm = {
     name: "",
     phone: "",
+    patientId: null as number | null,
     admissionDate: new Date().toISOString().slice(0, 10),
     hospitalName: "",
     bedWardNumber: "",
     admissionReason: "",
     referringDoctor: "",
     doctor: "",
+    doctorProfileId: null as number | null,
     registerNumber: "",
     status: "scheduled" as AppointmentStatus,
   };
@@ -1541,27 +1712,32 @@ function AdmittedPatientsTab() {
 
   const persist = (data: AppointmentEntry[]) => {
     setAppointments(data);
-    saveAppointments(data);
   };
 
   const handleLookup = (val: string) => {
     setLookupQuery(val);
-    setForm((f) => ({ ...f, registerNumber: val }));
+    setForm((f) => ({ ...f, registerNumber: val, patientId: null }));
     if (!val.trim()) {
       setLookupMsg("");
       return;
     }
-    const found = lookupPatientByRegOrPhone(val);
-    if (found) {
+    const normalized = val.replace(/\D/g, "");
+    const matches = admittedPatients.filter((patient) =>
+      normalizeRegNo(val) === normalizeRegNo(patient.registerNumber ?? "") ||
+      (normalized !== "" && (patient.phone ?? "").replace(/\D/g, "") === normalized)
+    );
+    if (matches.length === 1) {
+      const found = matches[0];
       setForm((f) => ({
         ...f,
         name: (found.fullName as string) || f.name,
         phone: (found.phone as string) || f.phone,
         registerNumber: val,
+        patientId: found.id,
       }));
       setLookupMsg(`✓ Found: ${found.fullName}`);
     } else {
-      setLookupMsg("Patient not found");
+      setLookupMsg(matches.length > 1 ? "Multiple patients match. Use the patient search to select the correct record." : "Patient not found");
     }
   };
 
@@ -1579,12 +1755,14 @@ function AdmittedPatientsTab() {
     setForm({
       name: appt.patientName,
       phone: appt.phone,
+      patientId: null,
       admissionDate: appt.date,
       hospitalName: appt.hospitalName || "",
       bedWardNumber: appt.bedWardNumber || "",
       admissionReason: appt.admissionReason || "",
       referringDoctor: appt.referringDoctor || "",
       doctor: appt.doctor || "",
+      doctorProfileId: appt.doctorProfileId ?? null,
       registerNumber: appt.registerNumber || "",
       status: appt.status,
     });
@@ -1621,6 +1799,7 @@ function AdmittedPatientsTab() {
   }
 
   function saveAppointment() {
+    if (admissionSubmittingRef.current) return;
     if (!form.name.trim()) {
       toast.error("Patient name is required");
       return;
@@ -1642,57 +1821,46 @@ function AdmittedPatientsTab() {
     setAdmPendingSave(false);
   }
 
-  function _doAdmSave() {
-    const currentAll = loadAppointments();
-    const serial = getOrAssignSerial(
-      currentAll,
-      form.name.trim(),
-      form.admissionDate,
-    );
-
-    if (editTarget) {
-      const updatedEntry = {
-        ...editTarget,
-        patientName: form.name.trim(),
-        phone: form.phone.trim(),
-        date: form.admissionDate,
-        hospitalName: form.hospitalName,
-        bedWardNumber: form.bedWardNumber,
-        admissionReason: form.admissionReason,
-        referringDoctor: form.referringDoctor,
-        doctor: form.doctor || undefined,
-        registerNumber: form.registerNumber || undefined,
-        status: form.status,
-      };
-      persist(
-        appointments.map((a) => (a.id === editTarget.id ? updatedEntry : a)),
-      );
-      toast.success("Admission appointment updated");
-    } else {
-      const entry: AppointmentEntry = {
-        id: uid(),
-        patientName: form.name.trim(),
-        phone: form.phone.trim(),
-        date: form.admissionDate,
-        time: "",
-        reason: form.admissionReason,
-        status: form.status,
-        doctor: form.doctor || undefined,
-        registerNumber: form.registerNumber || undefined,
-        appointmentType: "admitted",
-        hospitalName: form.hospitalName,
-        bedWardNumber: form.bedWardNumber,
-        admissionReason: form.admissionReason,
-        referringDoctor: form.referringDoctor,
-        serialNumber: serial,
-        serialDate: form.admissionDate,
-      };
-      persist([...appointments, entry]);
-      toast.success(
-        `Admission scheduled for ${entry.patientName} — Daily Serial #${serial}`,
-      );
+  async function _doAdmSave() {
+    if (admissionSubmittingRef.current) return;
+    if (!form.patientId) {
+      toast.error("Select a canonical patient record.");
+      return;
     }
-    setAddOpen(false);
+    if (!form.admissionReason.trim()) {
+      toast.error("Admission reason is required.");
+      return;
+    }
+    if (editTarget) {
+      toast.error("Admission updates require a dedicated admission workflow.");
+      return;
+    }
+    admissionSubmittingRef.current = true;
+    setAdmissionSubmitting(true);
+    try {
+      await admissionService.admit({
+        patientId: form.patientId,
+        admissionDate: form.admissionDate,
+        ward: form.hospitalName || undefined,
+        bedNumber: form.bedWardNumber || undefined,
+        diagnosis: form.admissionReason,
+        responsibleDoctorProfileId: form.doctorProfileId ?? undefined,
+      });
+      toast.success("Patient admission created.");
+      setAddOpen(false);
+      setForm(emptyForm);
+      try {
+        await refreshAdmissions();
+      } catch (error) {
+        toast.error(error instanceof Error ? `Admission created, but the list could not be refreshed: ${error.message}` : "Admission created, but the list could not be refreshed.");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not create admission.");
+    } finally {
+      admissionSubmittingRef.current = false;
+      setAdmissionSubmitting(false);
+      setAdmPendingSave(false);
+    }
   }
 
   function saveVisitTime() {
@@ -1707,62 +1875,6 @@ function AdmittedPatientsTab() {
   }
 
   // Auto-generate today's admission slot for admitted patients from visit form
-  useEffect(() => {
-    const today = todayStr();
-    const admittedVisitKeys = storage.keys().filter((k) =>
-      k.startsWith("visits_"),
-    );
-    const currentAll = loadAppointments();
-    let needsPersist = false;
-    const updated = [...currentAll];
-    for (const key of admittedVisitKeys) {
-      try {
-        const visits = JSON.parse(storage.getItem(key) || "[]");
-        for (const visit of visits) {
-          if (visit.visitType !== "admitted" && visit.isAdmitted !== true)
-            continue;
-          // Find the patient
-          const patKey = key.replace("visits_", "patients_");
-          const patients = JSON.parse(storage.getItem(patKey) || "[]");
-          const patient = patients.find(
-            (p: PatientLookup) => String(p.id) === String(visit.patientId),
-          );
-          if (!patient) continue;
-          // Check if today's admission slot exists
-          const exists = updated.some(
-            (a) =>
-              a.appointmentType === "admitted" &&
-              a.date === today &&
-              a.patientName.trim().toLowerCase() ===
-                (patient.fullName || "").trim().toLowerCase(),
-          );
-          if (!exists) {
-            const serial = getOrAssignSerial(updated, patient.fullName, today);
-            updated.push({
-              id: uid(),
-              patientName: patient.fullName,
-              phone: patient.phone || "",
-              date: today,
-              time: "",
-              reason: "Daily admitted patient round",
-              status: "scheduled",
-              doctor: "",
-              registerNumber: patient.registerNumber,
-              appointmentType: "admitted",
-              hospitalName: "",
-              serialNumber: serial,
-              serialDate: today,
-            });
-            needsPersist = true;
-          }
-        }
-      } catch {}
-    }
-    if (needsPersist) {
-      setAppointments(updated);
-      saveAppointments(updated);
-    }
-  }, []); // Run once on mount to auto-populate admitted slots
 
   const admittedOnly = appointments.filter(
     (a) => a.appointmentType === "admitted",
@@ -1781,6 +1893,19 @@ function AdmittedPatientsTab() {
             Doctor sets the visit time.
           </p>
         </div>
+        {admissionsError && (
+          <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
+            <p>Could not load admissions: {admissionsError}</p>
+            <Button
+              size="sm"
+              variant="outline"
+              className="mt-2"
+              onClick={() => void refreshAdmissions().catch((error) => toast.error(error instanceof Error ? error.message : "Could not load admissions."))}
+            >
+              Retry
+            </Button>
+          </div>
+        )}
         <Button
           size="sm"
           className="gap-1.5 bg-rose-600 hover:bg-rose-700 text-white"
@@ -1808,7 +1933,7 @@ function AdmittedPatientsTab() {
             <Table>
               <TableHeader>
                 <TableRow className="bg-rose-50/60">
-                  <TableHead className="font-semibold">#</TableHead>
+                  <TableHead className="font-semibold">Admission</TableHead>
                   <TableHead className="font-semibold">Patient</TableHead>
                   <TableHead className="font-semibold hidden sm:table-cell">
                     Register No.
@@ -1830,8 +1955,8 @@ function AdmittedPatientsTab() {
                     data-ocid={`admitted_appt.today.row.${idx + 1}`}
                   >
                     <TableCell>
-                      <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-rose-100 text-rose-700 font-bold text-xs">
-                        {appt.serialNumber || idx + 1}
+                      <span className="text-xs font-mono text-muted-foreground">
+                        #{appt.id}
                       </span>
                     </TableCell>
                     <TableCell>
@@ -1902,21 +2027,11 @@ function AdmittedPatientsTab() {
                         variant="outline"
                         className={apptStatusConfig[appt.status].className}
                       >
-                        {apptStatusConfig[appt.status].label}
+                        {appt.admissionStatus ?? apptStatusConfig[appt.status].label}
                       </Badge>
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center justify-end gap-1">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-7 w-7 text-violet-600 hover:bg-violet-50"
-                          title="Generate Receipt"
-                          onClick={() => setReceiptTarget(appt)}
-                          data-ocid={`admitted_appt.receipt_button.${idx + 1}`}
-                        >
-                          <Receipt className="w-3.5 h-3.5" />
-                        </Button>
                         <Button
                           size="icon"
                           variant="ghost"
@@ -2075,7 +2190,10 @@ function AdmittedPatientsTab() {
         </div>
       )}
 
-      {admittedOnly.length === 0 && (
+      {admissionsLoading && admittedOnly.length === 0 && (
+        <p className="py-8 text-center text-sm text-muted-foreground">Loading admissions…</p>
+      )}
+      {!admissionsLoading && !admissionsError && admittedOnly.length === 0 && (
         <div
           className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground"
           data-ocid="admitted_appt.empty_state"
@@ -2088,27 +2206,6 @@ function AdmittedPatientsTab() {
         </div>
       )}
 
-      {/* Admitted Receipt Dialog */}
-      {receiptTarget && (
-        <MoneyReceipt
-          initialData={{
-            type: "appointment",
-            patientName: receiptTarget.patientName,
-            registerNumber: receiptTarget.registerNumber,
-            phone: receiptTarget.phone,
-            doctorName: receiptTarget.doctor,
-            service: "Hospital Consultation / হাসপাতাল পরামর্শ",
-            amount: 0,
-            paid: false,
-            date: receiptTarget.date || new Date().toISOString().slice(0, 10),
-            serialNumber: receiptTarget.serialNumber,
-            notes: receiptTarget.hospitalName
-              ? `Hospital: ${receiptTarget.hospitalName}`
-              : undefined,
-          }}
-          onClose={() => setReceiptTarget(null)}
-        />
-      )}
 
       {/* Time picker dialog (doctor-only) */}
       <Dialog
@@ -2185,9 +2282,9 @@ function AdmittedPatientsTab() {
               <Label>Patient Name</Label>
               <PatientSearch
                 value={form.name}
-                onChange={(v) => setForm((f) => ({ ...f, name: v }))}
-                onSelect={(name, phone) =>
-                  setForm((f) => ({ ...f, name, phone }))
+                onChange={(v) => setForm((f) => ({ ...f, name: v, patientId: null }))}
+                onSelect={(name, phone, patientId) =>
+                  setForm((f) => ({ ...f, name, phone, patientId }))
                 }
               />
             </div>
@@ -2253,22 +2350,27 @@ function AdmittedPatientsTab() {
             <div className="space-y-1.5">
               <Label>Doctor</Label>
               <Select
-                value={form.doctor}
+                value={form.doctorProfileId ? String(form.doctorProfileId) : ""}
                 onValueChange={(v) => {
-                  setForm((f) => ({ ...f, doctor: v }));
-                  checkAdmittedSlotConflict(form.admissionDate, v);
+                  const profile = findDoctorProfileById(doctorProfiles, v);
+                  const profileId = profile?.id;
+                  setForm((f) => ({
+                    ...f,
+                    doctor: profile?.name ?? "",
+                    doctorProfileId: profileId ?? null,
+                  }));
+                  checkAdmittedSlotConflict(form.admissionDate, profile?.name ?? "");
                 }}
               >
                 <SelectTrigger data-ocid="admitted_appt.select">
                   <SelectValue placeholder="Select doctor (optional)" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Dr. Arman Kabir">
-                    Dr. Arman Kabir
-                  </SelectItem>
-                  <SelectItem value="Dr. Samia Shikder">
-                    Dr. Samia Shikder
-                  </SelectItem>
+                  {doctorProfiles.map((profile) => (
+                    <SelectItem key={profile.id} value={String(profile.id)}>
+                      {profile.name}{profile.specialty ? ` — ${profile.specialty}` : ""}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -2285,24 +2387,6 @@ function AdmittedPatientsTab() {
                 data-ocid="admitted_appt.textarea"
               />
             </div>
-            <div className="space-y-1.5">
-              <Label>Status</Label>
-              <Select
-                value={form.status}
-                onValueChange={(v) =>
-                  setForm((f) => ({ ...f, status: v as AppointmentStatus }))
-                }
-              >
-                <SelectTrigger data-ocid="admitted_appt.select">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="scheduled">Scheduled</SelectItem>
-                  <SelectItem value="confirmed">Confirmed</SelectItem>
-                  <SelectItem value="cancelled">Cancelled</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
           </div>
           <DialogFooter>
             <Button
@@ -2314,10 +2398,11 @@ function AdmittedPatientsTab() {
             </Button>
             <Button
               onClick={saveAppointment}
+              disabled={admissionSubmitting}
               className="bg-rose-600 hover:bg-rose-700"
               data-ocid="admitted_appt.submit_button"
             >
-              {editTarget ? "Save Changes" : "Add Admission"}
+              {admissionSubmitting ? "Saving…" : editTarget ? "Save Changes" : "Add Admission"}
             </Button>
           </DialogFooter>
         </DialogContent>

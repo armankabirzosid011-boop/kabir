@@ -8,6 +8,7 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../doctor_identity.php';
 
 handleCors();
 requireMethod('GET');
@@ -42,6 +43,25 @@ try {
     } elseif (($user['session_type'] ?? '') === 'patient') {
         errorResponse('Access denied. This appointment is not linked to your patient account.', 403);
     }
+    if (($user['session_type'] ?? '') === 'user'
+        && in_array((string) ($user['role'] ?? ''), doctorRoles(), true)) {
+        $ownProfile = resolveDoctorProfileForUser($db, (int) ($user['id'] ?? 0));
+        $appointmentProfileId = (int) ($appointment['doctor_profile_id'] ?? 0);
+        if (!$ownProfile
+            || ($appointmentProfileId > 0 && $appointmentProfileId !== (int) $ownProfile['id'])
+            || ($appointmentProfileId < 1
+                && (int) ($appointment['doctor_id'] ?? 0) !== (int) ($ownProfile['user_id'] ?? 0))) {
+            errorResponse('Access denied. This appointment belongs to another doctor.', 403);
+        }
+    }
+    $appointment = array_merge(
+        $appointment,
+        canonicalDoctorFields(
+            $db,
+            $appointment['doctor_id'] ?? null,
+            $appointment['doctor_profile_id'] ?? null
+        )
+    );
     
     successResponse($appointment);
     

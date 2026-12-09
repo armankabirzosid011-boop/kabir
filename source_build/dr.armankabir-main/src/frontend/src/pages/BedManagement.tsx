@@ -38,6 +38,7 @@ import {
 import { getClinicalStore, saveClinicalStore } from "../lib/clinicalStore";
 import type { BedRecord, BedType, Patient } from "../types";
 import { storage } from "../lib/storageAdapter";
+import { get } from "../lib/apiClient";
 
 // ── BigInt normalisation helper ─────────────────────────────────────────────
 const normBigInt = (val: unknown): number => {
@@ -456,11 +457,15 @@ function BedTypeBadge({ bedType }: { bedType?: BedType }) {
 interface Appointment {
   id?: string;
   patientName?: string;
+  patient_name?: string;
+  patient_id?: number | string;
+  admission_date?: string;
   patientId?: string;
   time?: string;
   date?: string;
   type?: string;
   reason?: string;
+  diagnosis_at_admission?: string;
   status?: string;
 }
 
@@ -468,22 +473,40 @@ function ExpectedAdmissionsPanel({
   onPreAssign,
 }: { onPreAssign: (apt: Appointment) => void }) {
   const [expanded, setExpanded] = useState(true);
+  const [todayAdmissions, setTodayAdmissions] = useState<Appointment[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const todayAdmissions = useMemo(() => {
-    try {
-      const raw = storage.getItem("appointments");
-      if (!raw) return [];
-      const all: Appointment[] = JSON.parse(raw);
-      const today = format(new Date(), "yyyy-MM-dd");
-      return all.filter(
-        (a) =>
-          a.date === today &&
-          (a.type === "admission" || a.type === "Admission") &&
-          a.status !== "Cancelled",
-      );
-    } catch {
-      return [];
-    }
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError(null);
+    void get<{ items?: Appointment[] } | Appointment[]>("/admissions/list.php", {})
+      .then((result) => {
+        if (!active) return;
+        const rows = Array.isArray(result) ? result : (result.items ?? []);
+        const today = format(new Date(), "yyyy-MM-dd");
+        setTodayAdmissions(rows
+          .map((row) => ({
+            ...row,
+            patientName: row.patient_name ?? row.patientName,
+            patientId: String(row.patientId ?? row.patient_id ?? ""),
+            date: String(row.admission_date ?? row.date ?? ""),
+            reason: row.reason ?? String(row.diagnosis_at_admission ?? ""),
+          }))
+          .filter((row) => row.date.startsWith(today)));
+      })
+      .catch((error) => {
+        if (active) {
+          const message = error instanceof Error ? error.message : "Could not load admissions.";
+          setLoadError(message);
+          toast.error(message);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
   }, []);
 
   return (
@@ -500,7 +523,7 @@ function ExpectedAdmissionsPanel({
         <div className="flex items-center gap-2">
           <CalendarClock className="w-4 h-4 text-blue-600" />
           <span className="font-semibold text-blue-800 text-sm">
-            Expected Admissions Today
+            Admissions Today
           </span>
           <span
             className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs font-bold ${
@@ -521,14 +544,20 @@ function ExpectedAdmissionsPanel({
 
       {expanded && (
         <div className="px-4 pb-4">
-          {todayAdmissions.length === 0 ? (
+          {loading ? (
+            <p className="py-5 text-center text-sm text-blue-600">Loading admissions…</p>
+          ) : loadError ? (
+            <div className="py-5 text-center" role="alert">
+              <p className="text-sm text-red-700">{loadError}</p>
+            </div>
+          ) : todayAdmissions.length === 0 ? (
             <div
               className="text-center py-5"
               data-ocid="bed_management.expected_admissions.empty_state"
             >
               <CalendarClock className="w-7 h-7 text-blue-300 mx-auto mb-2" />
               <p className="text-sm text-blue-500">
-                No admissions scheduled for today
+                No admissions recorded today
               </p>
             </div>
           ) : (

@@ -303,6 +303,29 @@ export interface Prescription {
   createdAt: string;
 }
 // Appointment type (MySQL schema mapping)
+export type AppointmentStatus =
+  | 'requested'
+  | 'scheduled'
+  | 'pending_confirmation'
+  | 'confirmed'
+  | 'checked_in'
+  | 'waiting'
+  | 'in_progress'
+  | 'completed'
+  | 'cancelled'
+  | 'no_show'
+  | 'rejected'
+  | 'rescheduled';
+
+export type AppointmentCreationStatus =
+  | 'requested'
+  | 'scheduled'
+  | 'pending_confirmation'
+  | 'confirmed'
+  | 'checked_in'
+  | 'waiting'
+  | 'in_progress';
+
 export interface Appointment {
   id: number;
   doctorProfileId: number | null;
@@ -315,7 +338,7 @@ export interface Appointment {
   appointmentTime: string | null;
   serialNumber: number;
   type: 'regular' | 'emergency' | 'follow-up' | 'consultation';
-  status: 'scheduled' | 'confirmed' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled' | 'no_show';
+  status: AppointmentStatus;
   chiefComplaint: string | null;
   notes: string | null;
   isPublicRequest: boolean;

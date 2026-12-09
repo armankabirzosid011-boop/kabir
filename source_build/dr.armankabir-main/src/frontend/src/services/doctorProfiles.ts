@@ -82,6 +82,15 @@ export function normalizeDoctorProfile(profile: DoctorProfile): DoctorProfile {
 	};
 }
 
+export function findDoctorProfileById(
+	profiles: DoctorProfile[],
+	selectedId: string | number,
+): DoctorProfile | null {
+	const id = Number(selectedId);
+	if (!Number.isInteger(id) || id < 1) return null;
+	return profiles.find((profile) => profile.id === id) ?? null;
+}
+
 export const doctorProfileService = {
 	publicList: async () => {
 		const result = await get<{ doctors: DoctorProfile[] }>(

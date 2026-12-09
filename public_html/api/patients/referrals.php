@@ -2,6 +2,8 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../doctor_identity.php';
+require_once __DIR__ . '/../appointment_central_service.php';
 
 handleCors();
 $user = requireAuth();
@@ -329,7 +331,6 @@ try {
         if ($appointmentTime !== '' && !preg_match('/^\d{2}:\d{2}/', $appointmentTime)) {
             errorResponse('Invalid appointment time.', 422);
         }
-        $db->beginTransaction();
         $existingLink = $db->prepare('
             SELECT pa.appointment_id
             FROM patient_referral_appointments pa
@@ -340,71 +341,29 @@ try {
         ');
         $existingLink->execute([':referral_id' => $referralId]);
         if ($existingLink->fetch()) {
-            $db->commit();
             successResponse(['duplicate_reused' => true], 'A referral appointment already exists');
         }
-        if ($doctorId && $appointmentTime !== '') {
-            $conflict = $db->prepare("
-                SELECT id FROM appointments
-                WHERE appointment_date=:date AND doctor_id=:doctor_id
-                  AND appointment_time=:time
-                  AND status NOT IN ('cancelled','no_show','completed')
-                LIMIT 1
-            ");
-            $conflict->execute([
-                ':date' => $appointmentDate,
-                ':doctor_id' => $doctorId,
-                ':time' => $appointmentTime,
-            ]);
-            if ($conflict->fetch()) throw new InvalidArgumentException('The receiving clinician already has an appointment at this time.');
+        $doctorProfile = $doctorId > 0
+            ? resolveDoctorProfileForUser($db, $doctorId)
+            : null;
+        if (!$doctorProfile) {
+            errorResponse('The receiving clinician is not linked to an active doctor profile.', 422);
         }
-        $month = date('Ym', strtotime($appointmentDate));
-        $sequence = $db->prepare("
-            INSERT INTO appointment_number_sequences (sequence_month, last_number)
-            VALUES (:month, 1)
-            ON DUPLICATE KEY UPDATE last_number=last_number+1
-        ");
-        $sequence->execute([':month' => $month]);
-        $sequenceRead = $db->prepare('SELECT last_number FROM appointment_number_sequences WHERE sequence_month=:month');
-        $sequenceRead->execute([':month' => $month]);
-        $requestNumber = sprintf('APT-%s-%06d', $month, (int) $sequenceRead->fetchColumn());
-        $serialStmt = $db->prepare("
-            SELECT COALESCE(MAX(serial_number),0)+1
-            FROM appointments
-            WHERE appointment_date=:date AND doctor_id=:doctor_id
-        ");
-        $serialStmt->execute([
-            ':date' => $appointmentDate,
-            ':doctor_id' => $doctorId,
+        $central = createCentralAppointment($db, $user, [
+            'doctor_profile_id' => (int) $doctorProfile['id'],
+            'patient_id' => $patientId,
+            'appointment_date' => $appointmentDate,
+            'appointment_time' => $appointmentTime,
+            'reason' => trim((string) $referral['referral_reason']),
+            'chamber' => '',
+            'booking_source' => 'referral',
+            'status' => 'scheduled',
+            'type' => 'consultation',
+            'idempotency_key' => 'referral-' . $referralId,
         ]);
-        $serialNumber = (int) $serialStmt->fetchColumn();
-        $appointmentInsert = $db->prepare("
-            INSERT INTO appointments
-                (patient_id, patient_name, patient_phone, doctor_id, appointment_date, appointment_time,
-                 serial_number, request_number, booking_source, type, status, chief_complaint, notes,
-                 is_public_request, created_by)
-            VALUES
-                (:patient_id, :patient_name, :patient_phone, :doctor_id, :appointment_date, :appointment_time,
-                 :serial_number, :request_number, 'referral', 'consultation', 'scheduled',
-                 :chief_complaint, :notes, 0, :created_by)
-        ");
-        $patientStmt = $db->prepare('SELECT full_name, phone FROM patients WHERE id=:id');
-        $patientStmt->execute([':id' => $patientId]);
-        $patient = $patientStmt->fetch();
-        $appointmentInsert->execute([
-            ':patient_id' => $patientId,
-            ':patient_name' => $patient ? (string) $patient['full_name'] : null,
-            ':patient_phone' => $patient ? (string) $patient['phone'] : null,
-            ':doctor_id' => $doctorId,
-            ':appointment_date' => $appointmentDate,
-            ':appointment_time' => $appointmentTime ?: null,
-            ':serial_number' => $serialNumber,
-            ':request_number' => $requestNumber,
-            ':chief_complaint' => trim((string) $referral['referral_reason']) ?: null,
-            ':notes' => 'Central referral ID ' . $referralId,
-            ':created_by' => (int) $user['id'],
-        ]);
-        $appointmentId = (int) $db->lastInsertId();
+        $appointmentId = (int) $central['appointment_id'];
+        $requestNumber = (string) $central['request_number'];
+        $db->beginTransaction();
         $db->prepare("
             INSERT INTO patient_referral_appointments
                 (referral_id, appointment_id, created_by)

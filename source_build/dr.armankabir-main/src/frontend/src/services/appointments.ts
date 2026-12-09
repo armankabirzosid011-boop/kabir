@@ -7,7 +7,7 @@
  */
 
 import { get, post, del } from '../lib/apiClient';
-import type { Appointment } from '../types';
+import type { Appointment, AppointmentCreationStatus } from '../types';
 import { mapListFromApi, mapFromApi, mapToApi, type Mapping, toNumber, toBoolean } from '../lib/mappers';
 
 // ── Appointment API mapping ───────────────────────────────────────────────
@@ -50,16 +50,19 @@ export interface CreateAppointmentData {
   patientName?: string;
   patientPhone?: string;
   doctorId?: number;
+  doctorProfileId?: number;
   appointmentDate: string;
   appointmentTime?: string;
   type?: string;
-  status?: string;
+  status?: AppointmentCreationStatus;
   chiefComplaint?: string;
   notes?: string;
+  idempotencyKey?: string;
 }
 
-export interface UpdateAppointmentData extends Partial<CreateAppointmentData> {
+export interface UpdateAppointmentData extends Omit<Partial<CreateAppointmentData>, 'status'> {
   id: number;
+  status?: Appointment['status'];
 }
 
 export interface PublicAppointmentRequest {
@@ -85,7 +88,7 @@ export interface CreatePublicAppointmentRequest {
   doctorProfileId?: number;
   patientName: string;
   patientPhone: string;
-  doctor: string;
+  doctor?: string;
   appointmentDate: string;
   appointmentTime?: string;
   reason?: string;
@@ -134,12 +137,14 @@ export const appointmentService = {
   },
   /** Submit a public booking request without exposing patient lookups. */
   async submitPublicRequest(data: CreatePublicAppointmentRequest): Promise<{ id: number }> {
+    if (!data.doctorProfileId || data.doctorProfileId < 1) {
+      throw new Error("A canonical doctor profile ID is required.");
+    }
     return post<{ id: number }>('/appointments/public_create.php', {
       booking_type: data.bookingType,
       doctor_profile_id: data.doctorProfileId,
       patient_name: data.patientName,
       patient_phone: data.patientPhone,
-      doctor: data.doctor,
       appointment_date: data.appointmentDate,
       appointment_time: data.appointmentTime ?? '',
       reason: data.reason ?? '',
@@ -167,7 +172,7 @@ export const appointmentService = {
       }
       const field = (key: string) => typeof details[key] === 'string' ? details[key] as string : '';
       return {
-        id: toNumber(row.id),
+        id: toNumber(row.id) ?? 0,
         patientId: row.patient_id ? toNumber(row.patient_id) : null,
         patientName: row.patient_name ?? '',
         phone: row.patient_phone ?? '',
@@ -204,13 +209,13 @@ export const appointmentService = {
   },
 
   /** Get a single appointment by ID */
-  async getById(id: number): Promise<Appointment | null> {
-    try {
-      const result = await get<Record<string, any>>('/appointments/get.php', { id: String(id) });
-      return mapFromApi<Appointment>(result, appointmentMapping, appointmentTransforms);
-    } catch {
-      return null;
+  async getById(id: number): Promise<Appointment> {
+    const result = await get<Record<string, any>>('/appointments/get.php', { id: String(id) });
+    const appointment = mapFromApi<Appointment>(result, appointmentMapping, appointmentTransforms);
+    if (!appointment) {
+      throw new Error('The appointment could not be loaded after creation.');
     }
+    return appointment;
   },
 
   /** Create a new appointment — PHP reads snake_case */
@@ -220,18 +225,26 @@ export const appointmentService = {
       patient_name: data.patientName ?? null,
       patient_phone: data.patientPhone ?? null,
       doctor_id: data.doctorId ?? null,
+      doctor_profile_id: data.doctorProfileId ?? null,
       appointment_date: data.appointmentDate,
       appointment_time: data.appointmentTime ?? null,
       type: data.type ?? 'regular',
       status: data.status ?? 'scheduled',
       chief_complaint: data.chiefComplaint ?? null,
       notes: data.notes ?? null,
+      idempotency_key: data.idempotencyKey ?? null,
     };
     const result = await post<Record<string, any>>('/appointments/create.php', payload);
-    // create.php returns { id, serial_number } — map via getById
-    const apptId = result?.id;
-    if (apptId) return (await this.getById(apptId))!;
-    return result as unknown as Appointment;
+    const appointmentId = toNumber(result?.id ?? result?.appointment_id);
+    const serialNumber = toNumber(result?.serial_number);
+    if (!appointmentId || appointmentId < 1 || !serialNumber || serialNumber < 1) {
+      throw new Error('The appointment service returned an invalid appointment ID or serial number.');
+    }
+    const appointment = await this.getById(appointmentId);
+    if (appointment.id !== appointmentId || appointment.serialNumber !== serialNumber) {
+      throw new Error('The appointment details returned by the server do not match the creation response.');
+    }
+    return appointment;
   },
 
   /** Update an existing appointment — PHP reads snake_case */

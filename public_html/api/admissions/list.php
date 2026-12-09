@@ -46,6 +46,27 @@ try {
     }
     $scope = patientScopeFilter($user, $params, 'a.patient_id');
     if ($scope !== null) { $where[] = $scope; }
+    if (($user['session_type'] ?? '') === 'user'
+        && in_array((string) ($user['role'] ?? ''), doctorRoles(), true)) {
+        $ownProfile = resolveDoctorProfileForUser($db, (int) ($user['id'] ?? 0));
+        if (!$ownProfile) {
+            errorResponse('No unique active doctor profile is linked to this account.', 403);
+        }
+        $ownership = [];
+        if (doctorIdentityTableColumnExists($db, 'admissions', 'responsible_doctor_profile_id')) {
+            $ownership[] = 'a.responsible_doctor_profile_id=:own_profile_id';
+            $params[':own_profile_id'] = (int) $ownProfile['id'];
+        }
+        $legacyDoctorId = resolveLegacyUserIdForDoctorProfile($db, (int) $ownProfile['id']);
+        if ($legacyDoctorId !== null) {
+            $ownership[] = 'a.admitting_doctor=:own_doctor_id';
+            $params[':own_doctor_id'] = $legacyDoctorId;
+        }
+        if (!$ownership) {
+            errorResponse('No active doctor account is linked to this profile.', 403);
+        }
+        $where[] = '(' . implode(' OR ', $ownership) . ')';
+    }
     $whereClause = 'WHERE ' . implode(' AND ', $where);
     $countStmt = $db->prepare("SELECT COUNT(*) as total FROM admissions a $whereClause");
     $countStmt->execute($params);

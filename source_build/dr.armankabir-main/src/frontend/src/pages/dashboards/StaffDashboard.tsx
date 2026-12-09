@@ -19,7 +19,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import PatientForm from "../../components/PatientForm";
 import type { PatientFormData } from "../../components/PatientForm";
@@ -27,6 +27,7 @@ import { useEmailAuth } from "../../hooks/useEmailAuth";
 import { useCreatePatient } from "../../hooks/useQueries";
 import type { Patient } from "../../types";
 import { storage } from "../../lib/storageAdapter";
+import { appointmentService } from "../../services/appointments";
 
 interface LocalPatient extends Patient {
   bedNumber?: string;
@@ -89,17 +90,7 @@ function loadBedSummary() {
 }
 
 function loadTodayAppointments(): AppointmentRecord[] {
-  const today = new Date().toISOString().split("T")[0];
-  try {
-    const all = JSON.parse(
-      storage.getItem("medicare_appointments") || "[]",
-    ) as AppointmentRecord[];
-    return all.filter(
-      (a) => a.preferredDate === today || a.createdAt?.startsWith(today),
-    );
-  } catch {
-    return [];
-  }
+  return [];
 }
 
 function getTotalPatients(): number {
@@ -172,7 +163,39 @@ export default function StaffDashboard() {
   const createPatient = useCreatePatient();
 
   const occupiedBeds = useMemo(loadBedSummary, []);
-  const todayAppointments = useMemo(loadTodayAppointments, []);
+  const [todayAppointments, setTodayAppointments] = useState<AppointmentRecord[]>([]);
+  const [appointmentsLoading, setAppointmentsLoading] = useState(true);
+  const [appointmentsError, setAppointmentsError] = useState<string | null>(null);
+  const [appointmentsRefresh, setAppointmentsRefresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const today = new Date().toISOString().split("T")[0];
+    setAppointmentsLoading(true);
+    setAppointmentsError(null);
+    void appointmentService.getAll({ limit: 200, date: today })
+      .then((rows) => {
+        if (!active) return;
+        setTodayAppointments(rows.map((row) => ({
+          id: String(row.id),
+          patientName: row.patientName ?? "Unknown",
+          preferredDate: row.appointmentDate,
+          preferredTime: row.appointmentTime ?? "",
+          status: row.status,
+          appointmentType: row.type,
+          phone: row.patientPhone ?? undefined,
+          createdAt: row.createdAt ?? "",
+        })));
+      })
+      .catch((error) => {
+        if (active) {
+          setAppointmentsError(error instanceof Error ? error.message : "Could not load today's appointments.");
+        }
+      })
+      .finally(() => {
+        if (active) setAppointmentsLoading(false);
+      });
+    return () => { active = false; };
+  }, [appointmentsRefresh]);
   const totalPatients = useMemo(getTotalPatients, []);
   const unpaidInvoices = useMemo(loadUnpaidInvoices, []);
   const [pendingPatients, setPendingPatients] = useState<LocalPatient[]>(() =>
@@ -322,7 +345,21 @@ export default function StaffDashboard() {
             </Button>
           </CardHeader>
           <CardContent className="px-5 pb-4">
-            {todayAppointments.length === 0 ? (
+            {appointmentsLoading ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">Loading appointments…</p>
+            ) : appointmentsError ? (
+              <div className="py-6 text-center" role="alert">
+                <p className="text-sm text-red-700">{appointmentsError}</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-2"
+                  onClick={() => setAppointmentsRefresh((value) => value + 1)}
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : todayAppointments.length === 0 ? (
               <div
                 className="text-center py-8 text-muted-foreground"
                 data-ocid="staff.appointments.empty_state"

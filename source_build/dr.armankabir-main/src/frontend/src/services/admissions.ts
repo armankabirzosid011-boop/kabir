@@ -24,6 +24,7 @@ export const admissionService = {
     admissionDate?: string;
     department?: string;
     diagnosis?: string;
+    responsibleDoctorProfileId?: number;
   }): Promise<any> {
     return post<any>('/admissions/create.php', {
       patientId: data.patientId,
@@ -32,6 +33,7 @@ export const admissionService = {
       admissionDate: data.admissionDate,
       department: data.department,
       diagnosis: data.diagnosis,
+      admittingDoctorProfileId: data.responsibleDoctorProfileId,
     });
   },
 

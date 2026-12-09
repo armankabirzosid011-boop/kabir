@@ -9,6 +9,7 @@ require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
 require_once __DIR__ . '/../doctor_identity.php';
+require_once __DIR__ . '/../appointment_central_service.php';
 
 handleCors();
 requireMethod('POST');
@@ -51,6 +52,20 @@ try {
     if (isset($input['status'])) {
         $oldStatus = (string) ($existing['status'] ?? 'scheduled');
         $newStatus = (string) $input['status'];
+        $allowedTransitions = [
+            'requested' => ['pending_confirmation', 'confirmed', 'cancelled', 'rejected'],
+            'scheduled' => ['pending_confirmation', 'confirmed', 'checked_in', 'waiting', 'cancelled', 'rejected', 'rescheduled'],
+            'pending_confirmation' => ['confirmed', 'cancelled', 'rejected', 'rescheduled'],
+            'confirmed' => ['checked_in', 'waiting', 'cancelled', 'no_show', 'rescheduled'],
+            'checked_in' => ['in_progress', 'cancelled', 'no_show'],
+            'waiting' => ['in_progress', 'checked_in', 'cancelled', 'no_show'],
+            'in_progress' => ['completed', 'cancelled'],
+            'rescheduled' => ['pending_confirmation', 'confirmed', 'cancelled'],
+        ];
+        if ($oldStatus !== $newStatus
+            && !in_array($newStatus, $allowedTransitions[$oldStatus] ?? [], true)) {
+            errorResponse('Invalid appointment status transition.', 409);
+        }
         $terminalStatuses = ['completed', 'cancelled', 'no_show'];
         if (in_array($oldStatus, $terminalStatuses, true) && $oldStatus !== $newStatus) {
             errorResponse('A terminal appointment status cannot be changed directly.', 409);
@@ -85,6 +100,10 @@ try {
         if ($newStatus === 'confirmed' && !hasPermission($user, 'confirm_appointment')
             && !hasPermission($user, 'manage_appointments')) {
             errorResponse('You do not have permission to confirm appointments.', 403);
+        }
+        if ($newStatus === 'completed'
+            && !hasPermission($user, 'manage_appointments')) {
+            errorResponse('Only authorized clinical staff may complete appointments.', 403);
         }
         if ($newStatus === 'rescheduled' && !hasPermission($user, 'reschedule_appointment')
             && !hasPermission($user, 'manage_appointments')) {
@@ -131,7 +150,7 @@ try {
         $allowedStatuses = [
             'requested', 'scheduled', 'pending_confirmation', 'confirmed',
             'checked_in', 'waiting', 'in_progress', 'completed', 'cancelled',
-            'no_show', 'rescheduled',
+            'no_show', 'rejected', 'rescheduled',
         ];
         if (!in_array($input['status'], $allowedStatuses)) {
             errorResponse('Invalid appointment status. Allowed: ' . implode(', ', $allowedStatuses), 400);
@@ -157,7 +176,7 @@ try {
         $allowedStatuses = [
             'requested', 'scheduled', 'pending_confirmation', 'confirmed',
             'checked_in', 'waiting', 'in_progress', 'completed', 'cancelled',
-            'no_show', 'rescheduled',
+            'no_show', 'rejected', 'rescheduled',
         ];
         if (!in_array($input['status'], $allowedStatuses)) {
             errorResponse('Invalid appointment status. Allowed: ' . implode(', ', $allowedStatuses), 400);
@@ -193,17 +212,14 @@ try {
     $stmt->execute($params);
     
     if (isset($input['status'])) {
-        $history = $db->prepare(
-            'INSERT INTO appointment_status_history (appointment_id, old_status, new_status, changed_by, change_reason) '
-            . 'VALUES (:appointment_id, :old_status, :new_status, :changed_by, :reason)'
+        transitionCentralAppointmentStatus(
+            $db,
+            $user,
+            $id,
+            (string) ($existing['status'] ?? 'scheduled'),
+            (string) $input['status'],
+            trim((string) ($input['change_reason'] ?? 'Status updated'))
         );
-        $history->execute([
-            ':appointment_id' => $id,
-            ':old_status' => $existing['status'],
-            ':new_status' => $input['status'],
-            ':changed_by' => (int) $user['id'],
-            ':reason' => trim((string) ($input['change_reason'] ?? 'Status updated')),
-        ]);
     }
     $db->commit();
 

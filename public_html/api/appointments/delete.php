@@ -9,6 +9,7 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/../appointment_central_service.php';
 
 handleCors();
 requireMethod('POST');
@@ -40,15 +41,14 @@ try {
     $db->beginTransaction();
     $stmt = $db->prepare("UPDATE appointments SET status = 'cancelled', cancelled_at = NOW(), updated_at = NOW() WHERE id = :id");
     $stmt->execute([':id' => $id]);
-    $history = $db->prepare(
-        'INSERT INTO appointment_status_history (appointment_id, old_status, new_status, changed_by, change_reason) '
-        . 'VALUES (:appointment_id, :old_status, \'cancelled\', :changed_by, \'Appointment cancelled\')'
+    transitionCentralAppointmentStatus(
+        $db,
+        $user,
+        $id,
+        (string) ($existing['status'] ?? 'scheduled'),
+        'cancelled',
+        'Appointment cancelled'
     );
-    $history->execute([
-        ':appointment_id' => $id,
-        ':old_status' => (string) ($existing['status'] ?? 'scheduled'),
-        ':changed_by' => (int) $user['id'],
-    ]);
     $db->commit();
     
     logAudit($user['id'], null, 'delete', 'appointment', $id, $existing, null);
