@@ -173,8 +173,6 @@ export default function PasswordResetPage() {
 									id="new-password"
 									type={showPassword ? "text" : "password"}
 									autoComplete="new-password"
-									minLength={12}
-									maxLength={128}
 									required
 									value={password}
 									onChange={(event) => setPassword(event.target.value)}
@@ -208,8 +206,7 @@ export default function PasswordResetPage() {
 							/>
 						</div>
 						<div className="rounded-md bg-muted p-3 text-xs text-muted-foreground">
-							Use at least 12 characters, including uppercase and lowercase
-							letters, a number, and a special character.
+							Choose any non-empty password.
 						</div>
 						{error && (
 							<p className="text-sm text-destructive" role="alert">

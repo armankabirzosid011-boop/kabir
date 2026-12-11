@@ -53,6 +53,7 @@ export interface AdminAccount {
   id: number;
   username: string;
   display_name: string;
+  role?: string;
 }
 
 export interface ContentAdminAccount extends AdminAccount {

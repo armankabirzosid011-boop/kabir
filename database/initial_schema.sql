@@ -1,5 +1,5 @@
 -- Fresh-install schema draft for MariaDB 10.11 / cPanel.
--- DDL only: no accounts, patients, clinical records, credentials, or destructive statements.
+-- Schema and system-role seed: no accounts, passwords, clinical records, or destructive statements.
 -- Historical core DDL reconciled with active current application migrations; see accompanying reports.
 -- Review unresolved API/schema compatibility items before importing into any database.
 SET NAMES utf8mb4;
@@ -10,6 +10,13 @@ CREATE TABLE IF NOT EXISTS admin_accounts (
     password_hash   VARCHAR(255) NOT NULL,
     display_name    VARCHAR(255) NOT NULL,
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    approval_status ENUM('pending','approved','rejected','suspended','deactivated') NOT NULL DEFAULT 'approved',
+    approved_by     BIGINT UNSIGNED NULL,
+    approved_at     DATETIME NULL,
+    rejection_reason VARCHAR(1000) NULL,
+    suspended_at    DATETIME NULL,
+    deactivated_at  DATETIME NULL,
+    created_by      BIGINT UNSIGNED NULL,
     last_login_at   TIMESTAMP NULL DEFAULT NULL,
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -1018,6 +1025,16 @@ CREATE TABLE IF NOT EXISTS admin_account_roles (
   CONSTRAINT fk_admin_ar_role FOREIGN KEY (role_id) REFERENCES admin_roles(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- A single row locks initial provisioning to one Super Admin account.
+CREATE TABLE IF NOT EXISTS super_admin_bootstrap_lock (
+  id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+  account_id BIGINT UNSIGNED NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY ux_super_admin_bootstrap_account (account_id),
+  CONSTRAINT fk_super_admin_bootstrap_account
+    FOREIGN KEY (account_id) REFERENCES admin_accounts(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- admin_permission_overrides
 CREATE TABLE IF NOT EXISTS admin_permission_overrides (
   account_type VARCHAR(20) NOT NULL,
@@ -1045,6 +1062,7 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
     id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     admin_id        BIGINT UNSIGNED NOT NULL,
     token           VARCHAR(255) NOT NULL UNIQUE,
+    token_hash      CHAR(64) DEFAULT NULL,
     ip_address      VARCHAR(45) DEFAULT NULL,
     user_agent      TEXT DEFAULT NULL,
     expires_at      TIMESTAMP NOT NULL,
@@ -1055,6 +1073,41 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
     INDEX idx_as_expires (expires_at),
     FOREIGN KEY (admin_id) REFERENCES admin_accounts(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Bootstrap/administrator capability seeds. Credentials are provisioned only
+-- by PHP from protected server configuration after this SQL has been imported.
+INSERT IGNORE INTO admin_roles (name, slug, description, is_system)
+VALUES
+  ('Super Admin', 'super_admin', 'Highest system authority', 1),
+  ('System Admin', 'system_admin', 'System administration', 1),
+  ('Content Admin', 'content_admin', 'Website content administration', 1);
+
+INSERT IGNORE INTO admin_permissions (key_name, module_name, description)
+VALUES
+  ('view_admins', 'System', 'View administrator accounts'),
+  ('create_admin', 'System', 'Create administrator accounts'),
+  ('edit_admin', 'System', 'Edit administrator accounts'),
+  ('manage_users', 'System', 'Manage system users'),
+  ('manage_roles', 'System', 'Manage roles'),
+  ('manage_permissions', 'System', 'Manage permissions'),
+  ('manage_settings', 'System', 'Manage system configuration'),
+  ('manage_navigation', 'System', 'Manage application navigation'),
+  ('view_audit_logs', 'System', 'View audit logs'),
+  ('manage_audit', 'System', 'Manage audit configuration'),
+  ('manage_sessions', 'System', 'Manage account sessions'),
+  ('manage_patient_accounts', 'Patients', 'Manage patient accounts'),
+  ('view_staff', 'Staff', 'View staff accounts'),
+  ('create_staff', 'Staff', 'Create staff accounts'),
+  ('edit_staff', 'Staff', 'Edit staff accounts'),
+  ('deactivate_staff', 'Staff', 'Deactivate staff accounts');
+
+INSERT IGNORE INTO admin_role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM admin_roles r
+CROSS JOIN admin_permissions p
+WHERE r.slug = 'super_admin';
+
+INSERT IGNORE INTO super_admin_bootstrap_lock (id, account_id) VALUES (1, NULL);
 
 -- app_navigation_items
 CREATE TABLE IF NOT EXISTS app_navigation_items (

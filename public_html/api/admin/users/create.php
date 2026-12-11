@@ -9,7 +9,8 @@ $username=trim((string)($input['username']??''));
 $displayName=trim((string)($input['display_name']??$input['username']??''));
 $password=(string)($input['password']??'');
 if(!preg_match('/^[a-zA-Z0-9._-]{3,100}$/',$username))errorResponse('Use 3-100 letters, numbers, dots, underscores or hyphen for username.',422);
-if(strlen($password)<10)errorResponse('Password must contain at least 10 characters.',422);
+$passwordError=validatePasswordStrength($password);
+if($passwordError)errorResponse($passwordError,422);
 try{
 $db=Database::getInstance();
 $find=$db->prepare('SELECT id FROM admin_accounts WHERE username=:username LIMIT 1');$find->execute([':username'=>$username]);if($find->fetch())errorResponse('An administrator with this username already exists.',409);

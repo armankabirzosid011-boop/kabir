@@ -405,22 +405,10 @@ function sanitizePhone(string $phone): string {
 // ─── Password Validation ───────────────────────────────────────────────────
 
 function validatePasswordStrength(string $password): ?string {
-    if (strlen($password) < 12) {
-        return 'Password must be at least 12 characters long';
+    if (trim($password) === '') {
+        return 'Password is required';
     }
-    if (!preg_match('/[A-Z]/', $password)) {
-        return 'Password must contain at least one uppercase letter';
-    }
-    if (!preg_match('/[a-z]/', $password)) {
-        return 'Password must contain at least one lowercase letter';
-    }
-    if (!preg_match('/[0-9]/', $password)) {
-        return 'Password must contain at least one number';
-    }
-    if (!preg_match('/[!@#$%^&*()_\-+={}[\]|:;"\'<>,.?\/~`]/', $password)) {
-        return 'Password must contain at least one special character';
-    }
-    return null; // Password is strong
+    return null;
 }
 
 // ─── Pagination ────────────────────────────────────────────────────────────

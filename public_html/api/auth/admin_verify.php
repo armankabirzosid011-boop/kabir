@@ -22,5 +22,6 @@ successResponse([
         'id' => (int) $admin['id'],
         'username' => $admin['username'],
         'display_name' => $admin['display_name'],
+        'role' => $admin['role'],
     ],
 ], 'Admin session valid');

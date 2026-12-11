@@ -20,9 +20,6 @@ if (!is_string($token) || !isValidPasswordRecoveryToken($token)) {
 if (!is_string($password) || !is_string($confirmation)) {
     errorResponse('Enter and confirm your new password.', 422);
 }
-if (strlen($password) > 128) {
-    errorResponse('Password must not exceed 128 characters.', 422);
-}
 if (!hash_equals($password, $confirmation)) {
     errorResponse('Passwords do not match.', 422);
 }

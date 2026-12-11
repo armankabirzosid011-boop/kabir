@@ -33,7 +33,12 @@ export function getAdminPrincipal(
 	isContentAdmin: boolean,
 	currentRole: string | null | undefined,
 ): AdminPrincipal {
-	if (currentRole === "admin") return "system-admin";
+	if (["admin", "super_admin", "system_admin", "administrator"].includes(currentRole ?? "")) {
+		return "system-admin";
+	}
+	if (["admin_content", "content_admin"].includes(currentRole ?? "")) {
+		return "content-admin";
+	}
 	if (isContentAdmin && !currentRole) return "content-admin";
 	return "other";
 }

@@ -45,6 +45,8 @@ describe("admin section access", () => {
 	it("resolves Content Admin and Full System Admin as separate principals", () => {
 		expect(getAdminPrincipal(true, null)).toBe("content-admin");
 		expect(getAdminPrincipal(false, "admin")).toBe("system-admin");
+		expect(getAdminPrincipal(true, "super_admin")).toBe("system-admin");
+		expect(getAdminPrincipal(true, "system_admin")).toBe("system-admin");
 		expect(getAdminPrincipal(true, "doctor")).toBe("other");
 	});
 

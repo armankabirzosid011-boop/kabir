@@ -17,7 +17,17 @@
 $envConfig = [];
 
 // 1. Check OS environment variables first (set via cPanel or actual env)
-$envVars = ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASS', 'JWT_SECRET', 'APP_URL'];
+$envVars = [
+    'DB_HOST',
+    'DB_NAME',
+    'DB_USER',
+    'DB_PASS',
+    'JWT_SECRET',
+    'APP_URL',
+    'SUPER_ADMIN_USERNAME',
+    'SUPER_ADMIN_PASSWORD',
+    'SUPER_ADMIN_BOOTSTRAP_TOKEN',
+];
 foreach ($envVars as $var) {
     $val = getenv($var);
     if ($val !== false && $val !== '') {
@@ -35,7 +45,12 @@ if (file_exists($dotenvFile)) {
         if (str_contains($line, '=')) {
             [$key, $value] = explode('=', $line, 2);
             $key = trim($key);
-            $value = trim($value, " \t\n\r\0\x0B\"'");
+            $value = trim($value);
+            if (strlen($value) >= 2
+                && (($value[0] === '"' && $value[strlen($value) - 1] === '"')
+                    || ($value[0] === "'" && $value[strlen($value) - 1] === "'"))) {
+                $value = substr($value, 1, -1);
+            }
             // Only set if not already defined from OS env vars
             if (!isset($envConfig[$key])) {
                 $envConfig[$key] = $value;

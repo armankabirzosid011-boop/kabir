@@ -9,6 +9,7 @@ export type PortalDestination =
 export function isPublicWebsiteRoute(pathname: string): boolean {
 	return (
 		pathname === "/" ||
+		pathname === "/login" ||
 		pathname === "/Appointments" ||
 		pathname === "/classroom" ||
 		pathname === "/MedicalCalculators" ||

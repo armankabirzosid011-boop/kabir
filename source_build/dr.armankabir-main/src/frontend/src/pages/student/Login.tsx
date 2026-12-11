@@ -22,7 +22,7 @@ export default function StudentLoginPage() {
     resolver: yupResolver(
       yup.object().shape({
         email: yup.string().required(t('required')).email(t('invalid_email')).max(255, t('max_length')),
-        password: yup.string().required(t('required')).min(8, t('min_password')).max(100, t('max_length')),
+        password: yup.string().required(t('required')),
       })
     ),
     defaultValues: {

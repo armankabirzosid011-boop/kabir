@@ -23,9 +23,6 @@ if ($missing) {
 
 $currentPassword = (string) $input['current_password'];
 $newPassword = (string) $input['new_password'];
-if (strlen($newPassword) < 12 || strlen($newPassword) > 128) {
-    errorResponse('New password must be between 12 and 128 characters.', 400);
-}
 $passwordError = validatePasswordStrength($newPassword);
 if ($passwordError) {
     errorResponse($passwordError, 400);

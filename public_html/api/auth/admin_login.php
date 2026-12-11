@@ -42,7 +42,7 @@ try {
     
     // Find admin account
     $stmt = $db->prepare(
-        'SELECT id, username, password_hash, display_name
+        'SELECT id, username, password_hash, display_name, is_active, approval_status
          FROM admin_accounts
          WHERE username = :username AND is_active = 1
          LIMIT 1'
@@ -54,12 +54,28 @@ try {
         logAudit(null, null, 'failed_admin_login', 'admin', null, null, ['username' => $username, 'reason' => 'not_found']);
         errorResponse('Invalid username or password', 401);
     }
+    $approvalStatus = (string) ($admin['approval_status'] ?? 'approved');
+    if (!$admin['is_active'] || $approvalStatus !== 'approved') {
+        logAudit(null, null, 'failed_admin_login', 'admin', $admin['id'], null, ['reason' => 'account_not_approved']);
+        errorResponse('This administrator account is not approved or active.', 403);
+    }
     
     // Verify password (use timing-safe hash verification)
     if (!password_verify($password, $admin['password_hash'])) {
         logAudit(null, null, 'failed_admin_login', 'admin', $admin['id'], null, ['reason' => 'invalid_password']);
         errorResponse('Invalid username or password', 401);
     }
+
+    $roleStmt = $db->prepare(
+        'SELECT r.slug
+         FROM admin_account_roles ar
+         JOIN admin_roles r ON r.id = ar.role_id AND r.is_active = 1
+         WHERE ar.account_type = :account_type AND ar.account_id = :account_id
+         ORDER BY CASE r.slug WHEN \'super_admin\' THEN 0 WHEN \'system_admin\' THEN 1 ELSE 2 END
+         LIMIT 1'
+    );
+    $roleStmt->execute([':account_type' => 'admin_account', ':account_id' => (int) $admin['id']]);
+    $role = (string) ($roleStmt->fetchColumn() ?: 'content_admin');
 
     if (session_status() !== PHP_SESSION_ACTIVE || !session_regenerate_id(true)) {
         error_log('Admin login could not regenerate the PHP session ID.');
@@ -99,6 +115,7 @@ try {
             'id' => (int)$admin['id'],
             'username' => $admin['username'],
             'display_name' => $admin['display_name'],
+            'role' => $role,
         ],
         'is_admin' => true,
     ], 'Login successful');

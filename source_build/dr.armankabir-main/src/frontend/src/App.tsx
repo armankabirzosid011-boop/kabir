@@ -63,6 +63,7 @@ import {
   AdminSectionPage,
 } from "./pages/AdminControlPanelPage";
 import PasswordResetPage from "./pages/PasswordResetPage";
+import LoginPage from "./pages/LoginPage";
 import { authService } from "./services/auth";
 import type { DoctorAccount, PatientAccount } from "./services/auth";
 import {
@@ -155,7 +156,7 @@ function RootLayoutComponent() {
   const state = useRouterState();
   const pathname = state.location.pathname;
   const { currentDoctor, currentPatient } = useEmailAuth();
-  const { isAdmin: isContentAdmin } = useAdminAuth();
+  const { isAdmin: isContentAdmin, admin } = useAdminAuth();
   const currentPageName =
     PAGE_TITLES[pathname] ?? pathname.replace(/^\//, "");
   const isPublicRoute = isPublicWebsiteRoute(pathname);
@@ -176,7 +177,7 @@ function RootLayoutComponent() {
       </Layout>
     );
   }
-  const principal = getAdminPrincipal(isContentAdmin, currentDoctor?.role);
+  const principal = getAdminPrincipal(isContentAdmin, currentDoctor?.role ?? admin?.role);
   if (!canAccessAdminPath(principal, pathname)) {
     return (
       <Layout currentPageName="Access restricted">
@@ -447,6 +448,11 @@ const publicClassroomRoute = createRoute({
   path: "/classroom",
   component: PublicClassroomPage,
 });
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/login",
+  component: LoginPage,
+});
 const adminManagementRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/Admin/Administration",
@@ -500,6 +506,7 @@ const routeTree = rootRoute.addChildren([
   outstandingBalancesRoute,
   registrarDashboardRoute,
   publicClassroomRoute,
+  loginRoute,
   adminManagementRoute,
   doctorProfileRoute,
 ]);
@@ -585,8 +592,8 @@ function StudentAuthContent({
     event.preventDefault();
     setError("");
     setMessage("");
-    if (password.length < 12) {
-      setError("Password must be at least 12 characters.");
+    if (!password) {
+      setError("Password is required.");
       return;
     }
     if (password !== confirmPassword) {
@@ -2466,8 +2473,8 @@ function AppRoot() {
       return (
         <>
           <LandingPage
-            onLoginClick={() => setShowAuthModal(true)}
-            onAdminLoginClick={() => setShowAdminModal(true)}
+            onLoginClick={() => { window.location.href = "/login"; }}
+            onAdminLoginClick={() => { window.location.href = "/login?portal=admin"; }}
             isAdmin={isContentAdmin}
             adminLogout={adminLogoutFn}
           />
@@ -2865,8 +2872,8 @@ function AppRoot() {
           >
             {pathname === "/Appointments" ? (
               <LandingPage
-                onLoginClick={() => setShowAuthModal(true)}
-                onAdminLoginClick={() => setShowAdminModal(true)}
+                onLoginClick={() => { window.location.href = "/login"; }}
+                onAdminLoginClick={() => { window.location.href = "/login?portal=admin"; }}
                 isAdmin={false}
                 adminLogout={adminLogoutFn}
               />
@@ -2891,8 +2898,8 @@ function AppRoot() {
     return (
       <>
         <LandingPage
-          onLoginClick={() => setShowAuthModal(true)}
-          onAdminLoginClick={() => setShowAdminModal(true)}
+          onLoginClick={() => { window.location.href = "/login"; }}
+          onAdminLoginClick={() => { window.location.href = "/login?portal=admin"; }}
           isAdmin={false}
           adminLogout={adminLogoutFn}
         />

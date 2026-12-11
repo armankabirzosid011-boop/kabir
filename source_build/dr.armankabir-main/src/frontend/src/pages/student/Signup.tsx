@@ -18,7 +18,7 @@ export default function StudentSignupPage() {
       yup.object().shape({
         name: yup.string().required(t('required')).min(2, t('min_length')).max(100, t('max_length')),
         email: yup.string().required(t('required')).email(t('invalid_email')).max(255, t('max_length')),
-        password: yup.string().required(t('required')).min(8, t('min_password')).max(100, t('max_length')),
+        password: yup.string().required(t('required')),
         student_id: yup.string().required(t('required')).min(4, t('min_length')).max(20, t('max_length')),
       })
     ),

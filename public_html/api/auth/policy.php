@@ -3,7 +3,7 @@
 function isSessionRoleConsistent(array $user): bool {
     $role = $user['role'] ?? '';
     $sessionType = $user['session_type'] ?? '';
-    if ($role === 'admin_content') {
+    if (in_array($role, ['admin_content', 'content_admin', 'system_admin', 'super_admin', 'administrator'], true)) {
         return $sessionType === 'admin_content';
     }
 

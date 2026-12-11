@@ -124,12 +124,21 @@ function getAuthUser(): ?array {
         
         // 3. Check admin_sessions (content management)
         $stmt = $db->prepare('
-            SELECT a.*, s.token, s.expires_at, \'admin_content\' AS session_type
+            SELECT a.*, s.token, s.expires_at, \'admin_content\' AS session_type,
+                   COALESCE((
+                       SELECT r.slug
+                       FROM admin_account_roles ar
+                       JOIN admin_roles r ON r.id = ar.role_id AND r.is_active = 1
+                       WHERE ar.account_type = \'admin_account\' AND ar.account_id = a.id
+                       ORDER BY CASE r.slug WHEN \'super_admin\' THEN 0 WHEN \'system_admin\' THEN 1 ELSE 2 END
+                       LIMIT 1
+                   ), \'content_admin\') AS account_role
             FROM admin_sessions s 
             JOIN admin_accounts a ON s.admin_id = a.id 
             WHERE (s.token = :token OR s.token_hash = :token_hash)
               AND s.expires_at > NOW() 
               AND a.is_active = 1
+              AND a.approval_status = \'approved\'
             LIMIT 1
         ');
         $stmt->execute([':token' => $token, ':token_hash' => $tokenHash]);
@@ -143,8 +152,8 @@ function getAuthUser(): ?array {
                 $db->prepare('UPDATE auth_sessions SET last_activity = NOW() WHERE token_hash = :token_hash')
                     ->execute([':token_hash' => $tokenHash]);
             } catch (\Throwable $e) {}
-            // Add a role field for compatibility
-            $admin['role'] = 'admin_content';
+            $admin['role'] = $admin['account_role'];
+            unset($admin['account_role']);
             return sanitizeAuthUser($admin);
         }
         
@@ -193,7 +202,7 @@ function requireRole(array $allowedRoles): array {
  * Require admin role (users table admin).
  */
 function requireAdmin(): array {
-    return requireRole(['admin']);
+    return requireRole(['admin', 'super_admin', 'system_admin', 'administrator']);
 }
 
 /**
@@ -246,6 +255,23 @@ function hasPermission(array $user, string $permission): bool {
         );
         $permissionStmt->execute([':key_name'=>$permission]);
         $permissionId=(int)$permissionStmt->fetchColumn();
+        $isSuperAdmin = false;
+        if ($accountType === 'admin_account' && ($user['role'] ?? '') === 'super_admin') {
+            $superAdminRole = $db->prepare(
+                'SELECT COUNT(*)
+                 FROM admin_account_roles ar
+                 JOIN admin_roles r ON r.id = ar.role_id
+                 JOIN admin_accounts a ON a.id = ar.account_id
+                 WHERE ar.account_type = \'admin_account\'
+                   AND ar.account_id = :account_id
+                   AND r.slug = \'super_admin\'
+                   AND r.is_active = 1
+                   AND a.is_active = 1
+                   AND a.approval_status = \'approved\''
+            );
+            $superAdminRole->execute([':account_id' => $accountId]);
+            $isSuperAdmin = (int) $superAdminRole->fetchColumn() === 1;
+        }
         if ($permissionId > 0) {
             $override=$db->prepare(
                 'SELECT effect FROM admin_permission_overrides
@@ -255,6 +281,7 @@ function hasPermission(array $user, string $permission): bool {
             $effect=$override->fetchColumn();
             if ($effect === 'deny') return false;
             if ($effect === 'allow') return true;
+            if ($isSuperAdmin) return true;
             if (($user['session_type'] ?? '') === 'user') {
                 $userOverride=$db->prepare(
                     'SELECT effect FROM user_permission_overrides
@@ -289,6 +316,7 @@ function hasPermission(array $user, string $permission): bool {
             // temporary compatibility fallback below.
             return false;
         }
+        if ($isSuperAdmin) return true;
     } catch (Throwable $e) {
         // Central tables may not be migrated yet; keep existing compatibility permissions.
     }
