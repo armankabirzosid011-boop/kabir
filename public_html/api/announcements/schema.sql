@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS homepage_announcements (
   display_order INT NOT NULL DEFAULT 0,
   is_enabled TINYINT(1) NOT NULL DEFAULT 1,
   is_published TINYINT(1) NOT NULL DEFAULT 0,
+  status VARCHAR(16) NOT NULL DEFAULT 'draft',
+  published_at DATETIME NULL,
   start_at DATETIME NULL,
   expires_at DATETIME NULL,
   dismissal_mode VARCHAR(30) NOT NULL DEFAULT 'every_visit',
@@ -25,6 +27,7 @@ CREATE TABLE IF NOT EXISTS homepage_announcements (
   PRIMARY KEY (id),
   KEY idx_ann_public (is_enabled, is_published, start_at, expires_at, display_order),
   KEY idx_ann_priority (priority, display_order),
+  KEY idx_ann_status_schedule (status, start_at, expires_at, priority),
   CONSTRAINT fk_ann_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT fk_ann_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

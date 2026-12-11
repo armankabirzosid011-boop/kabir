@@ -16,16 +16,24 @@ export type AdminSection =
 	| "administration"
 	| "navigation";
 
-export type AdminPrincipal = "content-admin" | "system-admin" | "other";
+export type AdminPrincipal =
+	| "content-admin"
+	| "system-admin"
+	| "super-admin"
+	| "other";
 
 export function canAccessAdminSection(
 	principal: AdminPrincipal,
 	section: AdminSection,
 ): boolean {
 	if (principal === "system-admin") return true;
+	if (principal === "super-admin") return section !== "announcements";
 	return (
 		principal === "content-admin" &&
-		(section === "dashboard" || section === "content" || section === "announcements" || section === "footer" || section === "doctorProfiles")
+		(section === "dashboard" ||
+			section === "content" ||
+			section === "footer" ||
+			section === "doctorProfiles")
 	);
 }
 
@@ -33,7 +41,8 @@ export function getAdminPrincipal(
 	isContentAdmin: boolean,
 	currentRole: string | null | undefined,
 ): AdminPrincipal {
-	if (["admin", "super_admin", "system_admin", "administrator"].includes(currentRole ?? "")) {
+	if (currentRole === "super_admin") return "super-admin";
+	if (["admin", "system_admin", "administrator"].includes(currentRole ?? "")) {
 		return "system-admin";
 	}
 	if (["admin_content", "content_admin"].includes(currentRole ?? "")) {
@@ -67,7 +76,6 @@ const contentAdminPaths = new Set([
 	"/Dashboard",
 	"/Admin",
 	"/Admin/Content",
-	"/Admin/Announcements",
 	"/Admin/Footer",
 	"/Admin/DoctorProfiles",
 ]);

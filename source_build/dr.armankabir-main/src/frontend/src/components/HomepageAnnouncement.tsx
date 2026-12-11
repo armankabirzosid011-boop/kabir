@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-import { X } from "lucide-react";
 import { useLanguage } from "@/i18n/LanguageProvider";
 import { announcementService, type HomepageAnnouncementRecord } from "@/services/announcements";
+import { X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 const PREFIX = "armankabir.announcement.";
 
@@ -10,15 +10,29 @@ function localKey(id: number, suffix: "dismissed" | "session") {
 }
 
 function shouldShow(record: HomepageAnnouncementRecord): boolean {
-  const sessionClosed = sessionStorage.getItem(localKey(record.id, "session"));
-  if (record.dismissal_mode === "session" && sessionClosed) return false;
   if (record.dismissal_mode === "every_visit") return true;
-  const dismissed = localStorage.getItem(localKey(record.id, "dismissed"));
-  if (!dismissed) return true;
-  if (record.dismissal_mode === "until_dismissed") return false;
-  if (record.dismissal_mode === "after_duration") {
-    const elapsed = Date.now() - Number(dismissed);
-    return elapsed >= Number(record.dismissal_duration || 24) * 60 * 60 * 1000;
+  try {
+    if (record.dismissal_mode === "session") {
+      return !sessionStorage.getItem(localKey(record.id, "session"));
+    }
+    const dismissed = localStorage.getItem(localKey(record.id, "dismissed"));
+    if (!dismissed) return true;
+    if (record.dismissal_mode === "until_dismissed") {
+      return false;
+    }
+    if (record.dismissal_mode === "until_expiration") {
+      if (dismissed === "permanent") return false;
+      const dismissalExpiry = Number(dismissed);
+      return !Number.isFinite(dismissalExpiry) || Date.now() >= dismissalExpiry;
+    }
+    if (record.dismissal_mode === "after_duration") {
+      const dismissedAt = Number(dismissed);
+      if (!Number.isFinite(dismissedAt)) return true;
+      const elapsed = Date.now() - dismissedAt;
+      return elapsed >= Number(record.dismissal_duration || 24) * 60 * 60 * 1000;
+    }
+  } catch (error) {
+    console.error("Could not read announcement dismissal preference.", error);
   }
   return true;
 }
@@ -35,8 +49,11 @@ export default function HomepageAnnouncement() {
       .then(({ announcements: records }) => {
         if (active) setAnnouncements(records.filter(shouldShow));
       })
-      .catch(() => {
-        if (active) setAnnouncements([]);
+      .catch((error: unknown) => {
+        if (active) {
+          console.error("Could not load homepage announcements.", error);
+          setAnnouncements([]);
+        }
       });
     return () => { active = false; };
   }, []);
@@ -59,9 +76,19 @@ export default function HomepageAnnouncement() {
 
   const dismiss = (record: HomepageAnnouncementRecord) => {
     try {
-      sessionStorage.setItem(localKey(record.id, "session"), "1");
-      localStorage.setItem(localKey(record.id, "dismissed"), String(Date.now()));
-    } catch {}
+      if (record.dismissal_mode === "session") {
+        sessionStorage.setItem(localKey(record.id, "session"), "1");
+      } else if (record.dismissal_mode === "until_expiration") {
+        const expiry = record.expires_at
+          ? new Date(record.expires_at.replace(" ", "T")).getTime()
+          : Number.NaN;
+        localStorage.setItem(localKey(record.id, "dismissed"), Number.isFinite(expiry) ? String(expiry) : "permanent");
+      } else if (record.dismissal_mode === "until_dismissed" || record.dismissal_mode === "after_duration") {
+        localStorage.setItem(localKey(record.id, "dismissed"), String(Date.now()));
+      }
+    } catch (error) {
+      console.error("Could not save announcement dismissal preference.", error);
+    }
     setHiddenIds((ids) => [...ids, record.id]);
     setPopupIndex((index) => index + 1);
   };
@@ -69,7 +96,7 @@ export default function HomepageAnnouncement() {
   return (
     <>
       {bars.filter((record) => !hiddenIds.includes(record.id)).map((record) => (
-        <div key={record.id} role="region" aria-label={title(record) || "Announcement"} className="relative z-[60] flex w-full items-center justify-center gap-3 bg-amber-600 px-10 py-2 text-center text-sm text-white">
+        <div key={record.id} role="region" aria-label={title(record) || "Announcement"} className="relative z-[60] flex w-full flex-col items-center justify-center gap-2 bg-amber-600 px-10 py-3 text-center text-sm text-white sm:flex-row sm:gap-3">
           <span className="font-medium">{title(record)}</span>
           <span dangerouslySetInnerHTML={{ __html: message(record) || "" }} />
           {record.button_url && (

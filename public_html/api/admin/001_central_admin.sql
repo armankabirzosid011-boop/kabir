@@ -71,10 +71,24 @@ CREATE TABLE IF NOT EXISTS admin_impersonations (
 INSERT IGNORE INTO admin_roles (name, slug, description, is_system) VALUES
  ('Super Admin','super_admin','Full protected system administration',1),
  ('System Admin','system_admin','System and staff administration',1),
+ ('Administrator','admin','Administrator account',1),
  ('Content Admin','content_admin','Public website content management',1),
  ('Appointment Admin','appointment_admin','Appointment scheduling and management',1),
  ('Finance Admin','finance_admin','Payment and finance management',1),
  ('Medical Education Admin','medical_education_admin','Classroom, LMS and video administration',1);
 
 INSERT IGNORE INTO admin_permissions (key_name, module_name, description) VALUES
- ('manage_navigation', 'System', 'Manage centralized sidebar and navigation configuration');
+ ('manage_navigation', 'System', 'Manage centralized sidebar and navigation configuration'),
+ ('manage_announcements', 'Website', 'Manage homepage announcements');
+
+INSERT IGNORE INTO admin_role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM admin_roles r
+CROSS JOIN admin_permissions p
+WHERE r.slug IN ('system_admin', 'admin')
+  AND p.key_name = 'manage_announcements';
+
+DELETE rp
+FROM admin_role_permissions rp
+JOIN admin_roles r ON r.id = rp.role_id AND r.slug = 'super_admin'
+JOIN admin_permissions p ON p.id = rp.permission_id AND p.key_name = 'manage_announcements';

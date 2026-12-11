@@ -15,11 +15,16 @@ import {
 import { useAdminAuth } from "@/hooks/useAdminAuth";
 import { useEmailAuth } from "@/hooks/useEmailAuth";
 import { useNavigation } from "@/hooks/useNavigation";
-import { type AdminSection, canAccessAdminSection } from "@/lib/adminAccess";
+import {
+	type AdminSection,
+	canAccessAdminSection,
+	getAdminPrincipal,
+} from "@/lib/adminAccess";
 import type { StaffRole } from "@/types";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
 	Activity,
+	AlertCircle,
 	Archive,
 	BedDouble,
 	Calculator,
@@ -29,13 +34,14 @@ import {
 	FileText,
 	FlaskConical,
 	Globe2,
+	GraduationCap,
 	LayoutDashboard,
 	LockKeyhole,
 	LogOut,
 	Megaphone,
 	PanelBottom,
-	GraduationCap,
 	Receipt,
+	RefreshCw,
 	Settings,
 	ShieldCheck,
 	Stethoscope,
@@ -43,8 +49,6 @@ import {
 	Users,
 	Wallet,
 	X,
-	AlertCircle,
-	RefreshCw,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -173,9 +177,16 @@ function SidebarNavigation() {
 			</SidebarHeader>
 			<SidebarContent className="px-2 py-2">
 				{navigation.isLoading ? (
-					<div className="space-y-3 px-2 py-3" role="status" aria-label="Loading navigation">
+					<div
+						className="space-y-3 px-2 py-3"
+						role="status"
+						aria-label="Loading navigation"
+					>
 						{[1, 2, 3].map((row) => (
-							<div key={row} className="h-8 animate-pulse rounded-md bg-sidebar-accent" />
+							<div
+								key={row}
+								className="h-8 animate-pulse rounded-md bg-sidebar-accent"
+							/>
 						))}
 					</div>
 				) : navigation.isError ? (
@@ -194,7 +205,7 @@ function SidebarNavigation() {
 						</button>
 					</div>
 				) : (
-					navigation.data?.sections.map((section) => (
+					navigation.data?.sections.map((section) =>
 						section.items.length > 0 ? (
 							<SidebarGroup key={section.key} className="py-1">
 								<SidebarGroupLabel className="group-data-[collapsible=icon]:hidden">
@@ -209,7 +220,8 @@ function SidebarNavigation() {
 												] ?? LayoutDashboard;
 											const isActive =
 												pathname === item.route ||
-												(item.route === "/PatientProfile" && pathname === "/Visit");
+												(item.route === "/PatientProfile" &&
+													pathname === "/Visit");
 
 											return (
 												<SidebarMenuItem key={item.key}>
@@ -225,7 +237,10 @@ function SidebarNavigation() {
 																if (isMobile) setOpenMobile(false);
 															}}
 														>
-															<Icon className="size-4 shrink-0" aria-hidden="true" />
+															<Icon
+																className="size-4 shrink-0"
+																aria-hidden="true"
+															/>
 															<span>{item.label}</span>
 														</Link>
 													</SidebarMenuButton>
@@ -235,8 +250,8 @@ function SidebarNavigation() {
 									</SidebarMenu>
 								</SidebarGroupContent>
 							</SidebarGroup>
-						) : null
-					))
+						) : null,
+					)
 				)}
 			</SidebarContent>
 			<SidebarFooter className="border-t border-sidebar-border p-3">
@@ -290,7 +305,7 @@ const ADMIN_NAVIGATION: AdminNavigationItem[] = [
 	},
 	{
 		section: "announcements",
-		title: "Announcement Management",
+		title: "Announcement Bar",
 		to: "/Admin/Announcements",
 		icon: Megaphone,
 	},
@@ -383,17 +398,19 @@ function AdminSidebarNavigation() {
 		select: (state) => state.location.pathname,
 	});
 	const [isSigningOut, setIsSigningOut] = useState(false);
-	const principal =
-		currentDoctor?.role === "admin" ? "system-admin" : "content-admin";
+	const principal = getAdminPrincipal(
+		isContentAdmin,
+		currentDoctor?.role ?? admin?.role,
+	);
 	const displayName =
 		currentDoctor?.role === "admin"
 			? currentDoctor.full_name
-			: (admin?.display_name ?? admin?.username ?? "Content Admin");
+			: (admin?.display_name ?? admin?.username ?? "Administrator");
 
 	const handleSignOut = async () => {
 		setIsSigningOut(true);
 		try {
-			if (principal === "system-admin") {
+			if (currentDoctor?.role === "admin") {
 				await signOut();
 			} else if (isContentAdmin) {
 				await adminLogout();
@@ -438,7 +455,9 @@ function AdminSidebarNavigation() {
 			<SidebarContent className="px-2 py-2">
 				<SidebarGroup className="py-1">
 					<SidebarGroupLabel className="group-data-[collapsible=icon]:hidden">
-						{principal === "system-admin" ? "System Administration" : "Website"}
+						{principal === "system-admin" || principal === "super-admin"
+							? "System Administration"
+							: "Website"}
 					</SidebarGroupLabel>
 					<SidebarGroupContent>
 						<SidebarMenu>

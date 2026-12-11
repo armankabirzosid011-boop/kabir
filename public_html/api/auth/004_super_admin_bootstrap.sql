@@ -46,12 +46,19 @@ VALUES
   ('view_staff', 'Staff', 'View staff accounts'),
   ('create_staff', 'Staff', 'Create staff accounts'),
   ('edit_staff', 'Staff', 'Edit staff accounts'),
-  ('deactivate_staff', 'Staff', 'Deactivate staff accounts');
+  ('deactivate_staff', 'Staff', 'Deactivate staff accounts'),
+  ('manage_announcements', 'Website', 'Manage homepage announcements');
 
 INSERT IGNORE INTO admin_role_permissions (role_id, permission_id)
 SELECT r.id, p.id
 FROM admin_roles r
 CROSS JOIN admin_permissions p
-WHERE r.slug = 'super_admin';
+WHERE r.slug = 'super_admin'
+  AND p.key_name <> 'manage_announcements';
+
+DELETE rp
+FROM admin_role_permissions rp
+JOIN admin_roles r ON r.id = rp.role_id AND r.slug = 'super_admin'
+JOIN admin_permissions p ON p.id = rp.permission_id AND p.key_name = 'manage_announcements';
 
 INSERT IGNORE INTO super_admin_bootstrap_lock (id, account_id) VALUES (1, NULL);

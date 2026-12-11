@@ -2,11 +2,15 @@
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../auth/middleware.php';
+require_once __DIR__ . '/authorization.php';
 
 function announcementAdmin(): array {
-    $user = requirePermission('manage_announcements');
-    if (($user['session_type'] ?? '') !== 'user' && ($user['session_type'] ?? '') !== 'admin_content') {
-        errorResponse('A signed-in administrator account is required.', 403);
+    $user = requireAuth();
+    if (!isAnnouncementAdministrator($user)) {
+        errorResponse('Only the Administrator account can manage announcements.', 403);
+    }
+    if (!hasPermission($user, 'manage_announcements')) {
+        errorResponse('You do not have permission to manage announcements.', 403);
     }
     return $user;
 }

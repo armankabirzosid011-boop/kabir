@@ -245,6 +245,9 @@ function hasPermission(array $user, string $permission): bool {
         'settings.manage' => 'manage_settings',
     ];
     $permission = $permissionAliases[$permission] ?? $permission;
+    if ($permission === 'manage_announcements' && ($user['role'] ?? '') === 'super_admin') {
+        return false;
+    }
 
     try {
         $db = Database::getInstance();
@@ -348,7 +351,6 @@ function hasPermission(array $user, string $permission): bool {
             'discharge_patient', 'view_vitals', 'verify_vitals',
             'view_beds', 'view_staff_directory', 'manage_staff_schedule',
             'complete_investigations', 'update_investigation_results',
-            'manage_announcements',
             'view_appointment_payment', 'view_appointment_fee', 'manage_appointment_fee',
             'create_appointment_invoice', 'record_appointment_payment', 'apply_appointment_advance',
             'view_procedure_catalogue', 'manage_procedure_catalogue', 'view_procedure_orders',
@@ -384,7 +386,6 @@ function hasPermission(array $user, string $permission): bool {
         ],
         'admin_content' => [
             'manage_homepage_content',
-            'manage_announcements',
             'manage_footer',
             'view_doctor_profiles',
             'edit_doctor_profiles',

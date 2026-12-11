@@ -1080,7 +1080,8 @@ INSERT IGNORE INTO admin_roles (name, slug, description, is_system)
 VALUES
   ('Super Admin', 'super_admin', 'Highest system authority', 1),
   ('System Admin', 'system_admin', 'System administration', 1),
-  ('Content Admin', 'content_admin', 'Website content administration', 1);
+  ('Content Admin', 'content_admin', 'Website content administration', 1),
+  ('Administrator', 'admin', 'Administrator account', 1);
 
 INSERT IGNORE INTO admin_permissions (key_name, module_name, description)
 VALUES
@@ -1095,6 +1096,7 @@ VALUES
   ('view_audit_logs', 'System', 'View audit logs'),
   ('manage_audit', 'System', 'Manage audit configuration'),
   ('manage_sessions', 'System', 'Manage account sessions'),
+  ('manage_announcements', 'Website', 'Manage homepage announcements'),
   ('manage_patient_accounts', 'Patients', 'Manage patient accounts'),
   ('view_staff', 'Staff', 'View staff accounts'),
   ('create_staff', 'Staff', 'Create staff accounts'),
@@ -1105,7 +1107,15 @@ INSERT IGNORE INTO admin_role_permissions (role_id, permission_id)
 SELECT r.id, p.id
 FROM admin_roles r
 CROSS JOIN admin_permissions p
-WHERE r.slug = 'super_admin';
+WHERE r.slug = 'super_admin'
+  AND p.key_name <> 'manage_announcements';
+
+INSERT IGNORE INTO admin_role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM admin_roles r
+CROSS JOIN admin_permissions p
+WHERE r.slug IN ('system_admin', 'admin')
+  AND p.key_name = 'manage_announcements';
 
 INSERT IGNORE INTO super_admin_bootstrap_lock (id, account_id) VALUES (1, NULL);
 
@@ -1377,6 +1387,8 @@ CREATE TABLE IF NOT EXISTS homepage_announcements (
   display_order INT NOT NULL DEFAULT 0,
   is_enabled TINYINT(1) NOT NULL DEFAULT 1,
   is_published TINYINT(1) NOT NULL DEFAULT 0,
+  status VARCHAR(16) NOT NULL DEFAULT 'draft',
+  published_at DATETIME NULL,
   start_at DATETIME NULL,
   expires_at DATETIME NULL,
   dismissal_mode VARCHAR(30) NOT NULL DEFAULT 'every_visit',
@@ -1388,6 +1400,7 @@ CREATE TABLE IF NOT EXISTS homepage_announcements (
   PRIMARY KEY (id),
   KEY idx_ann_public (is_enabled, is_published, start_at, expires_at, display_order),
   KEY idx_ann_priority (priority, display_order),
+  KEY idx_ann_status_schedule (status, start_at, expires_at, priority),
   CONSTRAINT fk_ann_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT fk_ann_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

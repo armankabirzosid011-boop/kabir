@@ -23,17 +23,23 @@ if (mb_strlen($titleBn) > 255 || mb_strlen($messageBn) > 20000) errorResponse('B
 
 $types = ['general','important','emergency','holiday','appointment','event','medical','custom'];
 $styles = ['popup','bar','both'];
-$dismissalModes = ['every_visit','session','until_dismissed','after_duration'];
+$dismissalModes = ['every_visit','session','until_dismissed','until_expiration','after_duration'];
 $type = (string) ($input['announcement_type'] ?? 'general');
 $style = (string) ($input['display_style'] ?? 'bar');
 $dismissalMode = (string) ($input['dismissal_mode'] ?? 'every_visit');
+$legacyPublished = filter_var($input['is_published'] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+if ($legacyPublished === null) errorResponse('Invalid publication status.', 422);
+$status = $input['status'] ?? ($legacyPublished ? 'published' : 'draft');
+if (!is_string($status)) errorResponse('Invalid announcement status.', 422);
+$published = $status === 'published';
 $priority = filter_var($input['priority'] ?? 0, FILTER_VALIDATE_INT);
 $displayOrder = filter_var($input['display_order'] ?? 0, FILTER_VALIDATE_INT);
 $enabled = filter_var($input['is_enabled'] ?? true, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-$published = filter_var($input['is_published'] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
 $duration = filter_var($input['dismissal_duration'] ?? 24, FILTER_VALIDATE_INT);
-if (!in_array($type, $types, true) || !in_array($style, $styles, true) || !in_array($dismissalMode, $dismissalModes, true)) errorResponse('Invalid announcement option.', 422);
-if ($priority === false || $priority < 0 || $priority > 1000 || $displayOrder === false || $displayOrder < 0 || $enabled === null || $published === null) errorResponse('Invalid status or priority.', 422);
+if (!in_array($type, $types, true) || !in_array($style, $styles, true) || !in_array($dismissalMode, $dismissalModes, true) || !in_array($status, ['draft', 'published', 'archived'], true)) errorResponse('Invalid announcement option.', 422);
+if ($priority === false || $priority < 0 || $priority > 1000 || $displayOrder === false || $displayOrder < 0 || $enabled === null) errorResponse('Invalid status or priority.', 422);
+if ($published) $enabled = true;
+if ($status === 'archived') $enabled = false;
 if ($duration === false || $duration < 1 || $duration > 8760) errorResponse('Dismissal duration must be 1 to 8760 hours.', 422);
 
 $buttonTextEn = trim((string) ($input['button_text_en'] ?? ''));
@@ -59,6 +65,7 @@ try {
         ':button_text_en'=>$buttonTextEn ?: null, ':button_text_bn'=>$buttonTextBn ?: null,
         ':button_url'=>$buttonUrl, ':priority'=>$priority, ':display_order'=>$displayOrder,
         ':is_enabled'=>$enabled ? 1 : 0, ':is_published'=>$published ? 1 : 0,
+        ':status'=>$status,
         ':start_at'=>$startAt, ':expires_at'=>$expiresAt,
         ':dismissal_mode'=>$dismissalMode, ':dismissal_duration'=>$duration,
         ':updated_by'=>$userId,
@@ -68,6 +75,9 @@ try {
         $old->execute([':id'=>$id]);
         $oldRow = announcementRow($old);
         if (!$oldRow) errorResponse('Announcement not found.', 404);
+        $values[':published_at'] = $published
+            ? (($oldRow['published_at'] ?? null) ?: ($startAt ?? date('Y-m-d H:i:s')))
+            : null;
         $oldImage = (string) ($oldRow['image_path'] ?? '');
         if ($oldImage !== '' && $oldImage !== $imagePath) {
             $relative = ltrim($oldImage, '/');
@@ -78,12 +88,13 @@ try {
             }
         }
         $values[':id']=$id;
-        $stmt = $db->prepare('UPDATE homepage_announcements SET title_en=:title_en,title_bn=:title_bn,message_en=:message_en,message_bn=:message_bn,image_path=:image_path,announcement_type=:announcement_type,display_style=:display_style,button_text_en=:button_text_en,button_text_bn=:button_text_bn,button_url=:button_url,priority=:priority,display_order=:display_order,is_enabled=:is_enabled,is_published=:is_published,start_at=:start_at,expires_at=:expires_at,dismissal_mode=:dismissal_mode,dismissal_duration=:dismissal_duration,updated_by=:updated_by WHERE id=:id');
+        $stmt = $db->prepare('UPDATE homepage_announcements SET title_en=:title_en,title_bn=:title_bn,message_en=:message_en,message_bn=:message_bn,image_path=:image_path,announcement_type=:announcement_type,display_style=:display_style,button_text_en=:button_text_en,button_text_bn=:button_text_bn,button_url=:button_url,priority=:priority,display_order=:display_order,is_enabled=:is_enabled,is_published=:is_published,status=:status,published_at=:published_at,start_at=:start_at,expires_at=:expires_at,dismissal_mode=:dismissal_mode,dismissal_duration=:dismissal_duration,updated_by=:updated_by WHERE id=:id');
         $stmt->execute($values);
         logAudit($userId, null, 'update', 'homepage_announcement', $id, $oldRow, $values);
     } else {
         $values[':created_by']=$userId;
-        $stmt = $db->prepare('INSERT INTO homepage_announcements (title_en,title_bn,message_en,message_bn,image_path,announcement_type,display_style,button_text_en,button_text_bn,button_url,priority,display_order,is_enabled,is_published,start_at,expires_at,dismissal_mode,dismissal_duration,created_by,updated_by) VALUES (:title_en,:title_bn,:message_en,:message_bn,:image_path,:announcement_type,:display_style,:button_text_en,:button_text_bn,:button_url,:priority,:display_order,:is_enabled,:is_published,:start_at,:expires_at,:dismissal_mode,:dismissal_duration,:created_by,:updated_by)');
+        $values[':published_at'] = $published ? ($startAt ?? date('Y-m-d H:i:s')) : null;
+        $stmt = $db->prepare('INSERT INTO homepage_announcements (title_en,title_bn,message_en,message_bn,image_path,announcement_type,display_style,button_text_en,button_text_bn,button_url,priority,display_order,is_enabled,is_published,status,published_at,start_at,expires_at,dismissal_mode,dismissal_duration,created_by,updated_by) VALUES (:title_en,:title_bn,:message_en,:message_bn,:image_path,:announcement_type,:display_style,:button_text_en,:button_text_bn,:button_url,:priority,:display_order,:is_enabled,:is_published,:status,:published_at,:start_at,:expires_at,:dismissal_mode,:dismissal_duration,:created_by,:updated_by)');
         $stmt->execute($values);
         $id=(int)$db->lastInsertId();
         logAudit($userId, null, 'create', 'homepage_announcement', $id, null, $values);

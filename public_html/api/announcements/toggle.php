@@ -12,6 +12,13 @@ if ($id === false || $id < 1 || $enabled === null) errorResponse('Invalid toggle
 
 try {
     $db = Database::getInstance();
+    if ($enabled) {
+        $status = $db->prepare('SELECT status FROM homepage_announcements WHERE id = :id');
+        $status->execute([':id' => $id]);
+        $currentStatus = $status->fetchColumn();
+        if ($currentStatus === false) errorResponse('Announcement not found.', 404);
+        if ($currentStatus === 'archived') errorResponse('Archived announcements cannot be enabled.', 409);
+    }
     $stmt = $db->prepare('UPDATE homepage_announcements SET is_enabled = :enabled, updated_by = :user_id WHERE id = :id');
     $stmt->execute([':enabled' => $enabled ? 1 : 0, ':user_id' => announcementUserId($user), ':id' => $id]);
     if ($stmt->rowCount() === 0) {

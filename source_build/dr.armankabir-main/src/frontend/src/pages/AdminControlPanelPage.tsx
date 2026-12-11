@@ -59,7 +59,7 @@ const unavailableSections: Partial<
 const sectionTitles: Record<AdminSection, string> = {
 	dashboard: "Dashboard",
 	content: "Website Content Management",
-	announcements: "Announcement Management",
+	announcements: "Announcement Bar",
 	footer: "Footer Management",
 	classroom: "Classroom Management",
 	cv: "CV Management",
@@ -83,8 +83,11 @@ export function AdminSectionPage({
 	children?: ReactNode;
 }) {
 	const { currentDoctor } = useEmailAuth();
-	const { isAdmin: isContentAdmin } = useAdminAuth();
-	const principal = getAdminPrincipal(isContentAdmin, currentDoctor?.role);
+	const { admin, isAdmin: isContentAdmin } = useAdminAuth();
+	const principal = getAdminPrincipal(
+		isContentAdmin,
+		currentDoctor?.role ?? admin?.role,
+	);
 
 	if (!canAccessAdminSection(principal, section)) {
 		return <AdminAccessDenied />;

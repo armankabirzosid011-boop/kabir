@@ -260,9 +260,9 @@ try {
     }
 
     $assignments = [
-        'super_admin' => array_keys($permissions),
-        'system_admin' => ['view_admins','create_admin','edit_admin','manage_users','manage_settings','manage_navigation','view_audit_logs','manage_sessions','view_staff','create_staff','edit_staff','deactivate_staff'],
-        'content_admin' => ['manage_homepage_content','publish_homepage_content','manage_announcements','manage_testimonials','manage_gallery','view_doctors','create_doctor','edit_doctor','publish_doctor','manage_doctor_cv'],
+        'super_admin' => array_values(array_diff(array_keys($permissions), ['manage_announcements'])),
+        'system_admin' => ['view_admins','create_admin','edit_admin','manage_users','manage_settings','manage_navigation','view_audit_logs','manage_sessions','view_staff','create_staff','edit_staff','deactivate_staff','manage_announcements'],
+        'content_admin' => ['manage_homepage_content','publish_homepage_content','manage_testimonials','manage_gallery','view_doctors','create_doctor','edit_doctor','publish_doctor','manage_doctor_cv'],
         'appointment_admin' => ['view_appointments','create_appointment','confirm_appointment','reschedule_appointment','cancel_appointment','manage_appointment_schedule','view_patients'],
         'finance_admin' => ['view_finance','manage_payments','issue_refunds','view_financial_reports','view_appointments'],
         'medical_education_admin' => ['manage_classroom','manage_courses','manage_lessons','manage_quizzes','upload_video','publish_video','archive_video','manage_recommendations'],
@@ -280,6 +280,11 @@ try {
                 ->execute([':role'=>$roleId,':permission'=>$permissionId]);
         }
     }
+    $db->exec(
+        "DELETE rp FROM admin_role_permissions rp
+         JOIN admin_roles r ON r.id=rp.role_id AND r.slug IN ('super_admin','content_admin')
+         JOIN admin_permissions p ON p.id=rp.permission_id AND p.key_name='manage_announcements'"
+    );
 
     $db->commit();
     successResponse(['migrated'=>true], 'Central administration schema migration completed');
